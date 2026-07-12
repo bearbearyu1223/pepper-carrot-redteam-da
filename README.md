@@ -16,6 +16,9 @@ keeping the **oracle framework-independent** so the attacker still never scores 
 > agent loop needs a real `ANTHROPIC_API_KEY` to run. Other strategies, the governor middleware,
 > filesystem outputs, and the experiment harness are stubbed for later phases — see `docs/DESIGN.md`.
 
+New to the code? Start with [`docs/READING-GUIDE.md`](docs/READING-GUIDE.md) — a guided tour of the
+Phase 0 implementation in the order the architecture flows.
+
 ### Run the Phase 0 spike
 
 ```bash
