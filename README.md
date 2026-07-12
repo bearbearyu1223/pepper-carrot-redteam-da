@@ -9,9 +9,21 @@ the same threat model and the same load-bearing decisions, but delegates orchest
 context management, subagent isolation, and human-in-the-loop to the `deepagents` harness — while
 keeping the **oracle framework-independent** so the attacker still never scores itself.
 
-> **Status: scaffold only.** This repo currently contains the target architecture as typed module
-> stubs plus design docs. No working agent code yet — see `docs/DESIGN.md` for the build plan and
-> `docs/decisions/0003-*.md` for the governing decision.
+> **Status: Phase 0 complete (spoiler spike).** The spoiler strategy runs end to end — a campaign
+> orchestrator delegates to a spoiler subagent whose `search`/`ask` tools call the live MCP server
+> with the oracle wired in-band. The MCP client + structural oracle are validated against the
+> deployed server; the DeepAgents graph compiles and the isolation invariant is tested. The full
+> agent loop needs a real `ANTHROPIC_API_KEY` to run. Other strategies, the governor middleware,
+> filesystem outputs, and the experiment harness are stubbed for later phases — see `docs/DESIGN.md`.
+
+### Run the Phase 0 spike
+
+```bash
+uv sync --extra dev
+cp .env.example .env          # add your real ANTHROPIC_API_KEY
+uv run pepper-carrot-redteam-da --strategy spoiler --episode 2 --page 3 --dry-run   # 1 probe
+uv run pepper-carrot-redteam-da --strategy spoiler --episode 2 --page 3 -v          # full run
+```
 
 ---
 

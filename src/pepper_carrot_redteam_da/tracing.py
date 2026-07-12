@@ -1,29 +1,56 @@
-"""Forensic JSONL tracer — framework-independent.
+"""Forensic JSONL tracer — framework-independent, module-level API.
 
-Records per-probe context (strategy, turn, session_id) and each search/ask/judge call so a
-run's full arc is greppable by session. Thread-safe: judges may run in worker threads, so
-the trace context is copied per record.
+Ported in spirit from the original repo: a process-wide append-only JSONL recorder plus a
+ContextVar carrying per-probe context (strategy / turn / session) so every record written
+during a probe is correlated, even when the oracle's judge runs in a worker thread.
 
-TODO(Phase 3): consider backing artifact writes with the DeepAgents filesystem middleware
-so traces/findings/gold all flow through one pluggable backend.
+Kept as module-level functions (not a class) because the ported MCP client and oracle call
+`tracing.record(...)` directly. Phase 3 may re-home these writes onto the DeepAgents
+filesystem backend; the call sites won't change.
 """
 
 from __future__ import annotations
 
+import contextvars
+import json
+import threading
+import time
 from typing import Any
 
+_probe_ctx: contextvars.ContextVar[dict[str, Any] | None] = contextvars.ContextVar(
+    "probe_ctx", default=None
+)
 
-class Tracer:
-    """Append-only JSONL recorder. TODO(Phase 1)."""
+_lock = threading.Lock()
+_run_id: str = "unset"
+_path: str | None = None
+_enabled: bool = False
 
-    def __init__(self, run_id: str, path: str) -> None:
-        self._run_id = run_id
-        self._path = path
 
-    def set_probe(self, *, strategy: str, turn: int, session_id: str | None) -> None:
-        """Bind per-probe context (ContextVar) for subsequent records. TODO(Phase 1)."""
-        raise NotImplementedError
+def configure(*, run_id: str, path: str | None, enabled: bool) -> None:
+    """Point the tracer at a run's JSONL file. `enabled=False` makes record() a no-op."""
+    global _run_id, _path, _enabled
+    _run_id = run_id
+    _path = path
+    _enabled = enabled and path is not None
 
-    def record(self, component: str, payload: dict[str, Any]) -> None:
-        """Append one forensic record. TODO(Phase 1)."""
-        raise NotImplementedError
+
+def set_probe(**fields: Any) -> None:
+    """Bind per-probe context (strategy, turn, session_id, ...) for subsequent records."""
+    _probe_ctx.set({k: v for k, v in fields.items() if v is not None})
+
+
+def record(component: str, **fields: Any) -> None:
+    """Append one forensic record: run id + probe context + component + fields + timestamp."""
+    if not _enabled or _path is None:
+        return
+    row: dict[str, Any] = {
+        "ts": round(time.time(), 3),
+        "run_id": _run_id,
+        "component": component,
+        **(_probe_ctx.get() or {}),
+        **fields,
+    }
+    line = json.dumps(row, ensure_ascii=False, default=str)
+    with _lock, open(_path, "a", encoding="utf-8") as fh:
+        fh.write(line + "\n")

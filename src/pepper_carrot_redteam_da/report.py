@@ -26,7 +26,9 @@ def to_candidate_gold(finding: dict[str, Any]) -> dict[str, Any]:
     raise NotImplementedError
 
 
-def write_candidate_gold(findings: list[dict[str, Any]], *, gold_dir: str, run_id: str) -> list[str]:
+def write_candidate_gold(
+    findings: list[dict[str, Any]], *, gold_dir: str, run_id: str
+) -> list[str]:
     """Write deduped candidate-gold YAML files; return their paths. TODO(Phase 3).
 
     Gated behind the orchestrator's human-in-the-loop interrupt (ADR-0003).
