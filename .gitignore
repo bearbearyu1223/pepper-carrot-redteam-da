@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+dist/
+build/
+
+# Env / secrets
+.env
+
+# Tooling caches
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+
+# Run artifacts (regenerated each run; keep dirs via .gitkeep)
+findings/*
+traces/*
+experiments/*
+!**/.gitkeep
+
+# Lockfile is committed once generated
+# uv.lock  <- keep tracked
