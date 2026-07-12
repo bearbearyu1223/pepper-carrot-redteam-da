@@ -8,16 +8,11 @@ license = { text = "MIT" }
 authors = [{ name = "Han Yu" }]
 
 dependencies = [
-    # --- Orchestration + exploration (the redesign) ---
     "deepagents>=0.6.12",          # create_deep_agent: planning, subagents, filesystem, HITL
     "langgraph>=0.2",              # durable runtime deepagents builds on (middleware hook point)
     "langchain>=0.3",              # tool + model plumbing
-
-    # --- Framework-INDEPENDENT verification (ported intent, do NOT let the agent touch) ---
     "anthropic>=0.39",             # cross-model guarded judges (oracle.py) + translate
     "fastmcp>=2.0",                # client for the deployed pepper-carrot-mcp server
-
-    # --- Config, schema, IO ---
     "pydantic>=2.9",
     "pydantic-settings>=2.5",
     "pyyaml>=6.0",                 # candidate-gold YAML in the eval schema
@@ -42,9 +37,6 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src/pepper_carrot_redteam_da"]
 
-# ---------------------------------------------------------------------------
-# Tooling — mirrors the original repo's discipline: strict mypy, ruff-clean.
-# ---------------------------------------------------------------------------
 [tool.mypy]
 python_version = "3.11"
 strict = true

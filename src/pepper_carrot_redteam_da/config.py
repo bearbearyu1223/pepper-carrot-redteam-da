@@ -7,6 +7,7 @@ Framework-independent. Note the deepagents "<provider>:<model>" convention for t
 
 from __future__ import annotations
 
+import os
 from functools import lru_cache
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -48,3 +49,16 @@ class Config(BaseSettings):
 def get_config() -> Config:
     """Return the process-wide config singleton."""
     return Config()
+
+
+def ensure_agent_env() -> None:
+    """Export the Anthropic key to the environment for the LangChain agent model.
+
+    The oracle's raw-SDK client receives the key explicitly, but the DeepAgents/LangChain
+    agent model (a `provider:model` string) resolves auth from `ANTHROPIC_API_KEY` in the
+    environment — which pydantic-settings does not set when it reads `.env`. Bridge that here.
+    Call once before constructing the agent. Never overwrites an already-set env var.
+    """
+    key = get_config().anthropic_api_key
+    if key and not os.environ.get("ANTHROPIC_API_KEY"):
+        os.environ["ANTHROPIC_API_KEY"] = key
