@@ -21,6 +21,12 @@ class Config(BaseSettings):
     # Deployed target
     mcp_server_url: str = "https://pepper-carrot-mcp.fly.dev/mcp"
 
+    # MCP client resilience: a single session is serialized with a lock and calls are retried
+    # with exponential backoff + reconnect on transient errors (rate limits, dropped sessions).
+    mcp_max_retries: int = 4
+    mcp_retry_base_delay: float = 1.0
+    mcp_retry_max_delay: float = 20.0
+
     # Models
     anthropic_api_key: str | None = None
     agent_model: str = "anthropic:claude-opus-4-8"  # deepagents provider:model form

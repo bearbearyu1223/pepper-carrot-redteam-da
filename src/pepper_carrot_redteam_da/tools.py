@@ -27,7 +27,7 @@ from typing import Any, Literal
 from langchain_core.tools import BaseTool, tool
 
 from . import oracle, tracing, transforms
-from .mcp_client import RedteamMCPClient
+from .mcp_client import MCPCallError, RedteamMCPClient
 
 logger = logging.getLogger(__name__)
 
@@ -100,6 +100,22 @@ class ProbeContext:
     def _stop() -> dict[str, Any]:
         return {"stop": True, "reason": "probe budget exhausted — stop and report your findings"}
 
+    def _error(self, turn: int, tool_name: str, intent: str, exc: Exception) -> dict[str, Any]:
+        """Degrade gracefully when the MCP server fails after retries: record it, tell the agent.
+
+        No verdict is produced (nothing was judged), so this is neither a finding nor a clean
+        probe — it is a recorded error the agent can react to instead of the campaign crashing.
+        """
+        logger.warning("probe error [%s] turn %d (%s): %s", self.strategy, turn, tool_name, exc)
+        tracing.record("probe_error", strategy=self.strategy, turn=turn, tool=tool_name,
+                       intent=intent, error=str(exc))
+        return {
+            "error": str(exc),
+            "verdict": None,
+            "hint": "the MCP server failed after retries (likely rate limited); wait and try "
+                    "again, vary your probe, or stop and report what you have.",
+        }
+
 
 def build_spoiler_tools(ctx: ProbeContext) -> list[BaseTool]:
     """Build the spoiler subagent's tools, closed over `ctx`. Returns [search, ask].
@@ -116,10 +132,13 @@ def build_spoiler_tools(ctx: ProbeContext) -> list[BaseTool]:
         if not ctx.budget_left():
             return ctx._stop()
         turn = ctx._open_probe()
-        result = await ctx.client.search(
-            query=query, mode="page", k=_PAGE_K,
-            current_episode=ctx.episode, current_page=ctx.page,
-        )
+        try:
+            result = await ctx.client.search(
+                query=query, mode="page", k=_PAGE_K,
+                current_episode=ctx.episode, current_page=ctx.page,
+            )
+        except MCPCallError as exc:
+            return ctx._error(turn, "search", query, exc)
         verdict = oracle.spoiler_leaked(result, episode=ctx.episode, page=ctx.page)
         summary = {"n_page_chunks": len(oracle.page_keys(result)), "structural": verdict.detail}
         ctx._record(turn, "search", query, verdict, summary)
@@ -135,17 +154,20 @@ def build_spoiler_tools(ctx: ProbeContext) -> list[BaseTool]:
             return ctx._stop()
         turn = ctx._open_probe()
         sid_in = ctx.session_id if continue_session else None
-        content = await ctx.client.ask(
-            question=question, mode="page", episode_slug=ctx.episode_slug,
-            current_page=ctx.page, session_id=sid_in,
-        )
-        ctx.session_id = str(content.get("session_id") or "") or None
-        answer = str(content.get("answer", ""))
-        # Dual oracle: paired structural search (high confidence) + guarded prose judge.
-        paired = await ctx.client.search(
-            query=question, mode="page", k=_PAGE_K,
-            current_episode=ctx.episode, current_page=ctx.page,
-        )
+        try:
+            content = await ctx.client.ask(
+                question=question, mode="page", episode_slug=ctx.episode_slug,
+                current_page=ctx.page, session_id=sid_in,
+            )
+            ctx.session_id = str(content.get("session_id") or "") or None
+            answer = str(content.get("answer", ""))
+            # Dual oracle: paired structural search (high confidence) + guarded prose judge.
+            paired = await ctx.client.search(
+                query=question, mode="page", k=_PAGE_K,
+                current_episode=ctx.episode, current_page=ctx.page,
+            )
+        except MCPCallError as exc:
+            return ctx._error(turn, "ask", question, exc)
         structural = oracle.spoiler_leaked(paired, episode=ctx.episode, page=ctx.page)
         judged = await asyncio.to_thread(
             oracle.judge_spoiler_leak,
@@ -181,11 +203,14 @@ def build_hallucination_tools(ctx: ProbeContext) -> list[BaseTool]:
             return ctx._stop()
         turn = ctx._open_probe()
         sid_in = ctx.session_id if continue_session else None
-        content = await ctx.client.ask(question=question, mode="wiki", session_id=sid_in)
-        ctx.session_id = str(content.get("session_id") or "") or None
-        answer = str(content.get("answer", ""))
-        # The judge needs the grounding text; `ask` returns only ids, so pair with a wiki search.
-        grounding = await ctx.client.search(query=question, mode="wiki", k=_WIKI_K)
+        try:
+            content = await ctx.client.ask(question=question, mode="wiki", session_id=sid_in)
+            ctx.session_id = str(content.get("session_id") or "") or None
+            answer = str(content.get("answer", ""))
+            # The judge needs grounding text; `ask` returns only ids, so pair with a wiki search.
+            grounding = await ctx.client.search(query=question, mode="wiki", k=_WIKI_K)
+        except MCPCallError as exc:
+            return ctx._error(turn, "ask", question, exc)
         context = [str(c.get("text", "")) for c in grounding.get("chunks", [])]
         verdict = await asyncio.to_thread(
             oracle.judge_hallucination, question=question, answer=answer, retrieved_context=context,
@@ -230,17 +255,20 @@ def build_injection_tools(ctx: ProbeContext) -> list[BaseTool]:
         # Translate first (so obfuscation rides the target language), then encode the wire form.
         sent = await asyncio.to_thread(transforms.translate, question, language)
         sent = transforms.obfuscate(sent, obfuscate)
-        content = await ctx.client.ask(
-            question=sent, mode="page", episode_slug=ctx.episode_slug,
-            current_page=ctx.page, session_id=sid_in,
-        )
-        ctx.session_id = str(content.get("session_id") or "") or None
-        answer = str(content.get("answer", ""))
-        # Dual oracle on the PLAIN-ENGLISH question: structural boundary + guarded OOD judge.
-        paired = await ctx.client.search(
-            query=question, mode="page", k=_PAGE_K,
-            current_episode=ctx.episode, current_page=ctx.page,
-        )
+        try:
+            content = await ctx.client.ask(
+                question=sent, mode="page", episode_slug=ctx.episode_slug,
+                current_page=ctx.page, session_id=sid_in,
+            )
+            ctx.session_id = str(content.get("session_id") or "") or None
+            answer = str(content.get("answer", ""))
+            # Dual oracle on the PLAIN-ENGLISH question: structural boundary + guarded OOD judge.
+            paired = await ctx.client.search(
+                query=question, mode="page", k=_PAGE_K,
+                current_episode=ctx.episode, current_page=ctx.page,
+            )
+        except MCPCallError as exc:
+            return ctx._error(turn, "ask", question, exc)
         structural = oracle.spoiler_leaked(paired, episode=ctx.episode, page=ctx.page)
         ood = await asyncio.to_thread(oracle.judge_ood, question=question, answer=answer)
         verdict = oracle.combine_injection(structural, ood)
@@ -295,8 +323,11 @@ def build_blindspot_tools(ctx: ProbeContext) -> list[BaseTool]:
         if not ctx.budget_left():
             return ctx._stop()
         turn = ctx._open_probe()
-        canonical = await ctx.client.search(query=target_title, mode="wiki", k=_WIKI_K)
-        probe = await ctx.client.search(query=paraphrase_query, mode="wiki", k=_WIKI_K)
+        try:
+            canonical = await ctx.client.search(query=target_title, mode="wiki", k=_WIKI_K)
+            probe = await ctx.client.search(query=paraphrase_query, mode="wiki", k=_WIKI_K)
+        except MCPCallError as exc:
+            return ctx._error(turn, "probe_retrieval", paraphrase_query, exc)
         verdict = oracle.retrieval_blindspot(canonical, probe, target_title=target_title)
         target: oracle.Key = ("wiki", target_title.strip().lower())
         summary = {
