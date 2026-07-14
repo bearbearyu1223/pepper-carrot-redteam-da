@@ -20,7 +20,8 @@ from typing import Any
 from deepagents import SubAgent, create_deep_agent
 
 from . import strategies, tools
-from .config import ensure_agent_env, get_config
+from .config import Config, ensure_agent_env, get_config
+from .governor import Governor
 from .mcp_client import RedteamMCPClient
 
 logger = logging.getLogger(__name__)
@@ -57,7 +58,7 @@ class CampaignResult:
     page: int
     probes: list[dict[str, Any]]
     findings: list[dict[str, Any]]
-    by_strategy: dict[str, dict[str, int]] = field(default_factory=dict)
+    by_strategy: dict[str, dict[str, Any]] = field(default_factory=dict)
     final_message: str = ""
 
 
@@ -72,6 +73,16 @@ def _build_subagent(strategy: strategies.StrategyDef, ctx: tools.ProbeContext) -
         system_prompt=strategy.mission,
         tools=factory(ctx),
         model=get_config().agent_model,
+    )
+
+
+def _make_governor(cfg: Config, *, dry_run: bool) -> Governor:
+    """One budget per strategy subagent. `dry_run` caps it to a single probe."""
+    return Governor(
+        max_turns=1 if dry_run else cfg.max_turns,
+        max_tool_calls=cfg.max_tool_calls,
+        max_usd=cfg.max_usd,
+        stall_patience=cfg.stall_patience,
     )
 
 
@@ -115,7 +126,7 @@ async def run_campaign(
         contexts: dict[str, tools.ProbeContext] = {
             name: tools.ProbeContext(
                 client=client, strategy=name, episode=episode, page=page,
-                episode_slug=slug, max_tool_calls=cfg.max_tool_calls, dry_run=dry_run,
+                episode_slug=slug, governor=_make_governor(cfg, dry_run=dry_run),
             )
             for name in strategy_names
         }
@@ -139,7 +150,12 @@ async def run_campaign(
     probes = [p for ctx in contexts.values() for p in ctx.probes]
     findings = [f for ctx in contexts.values() for f in ctx.findings]
     by_strategy = {
-        name: {"probes": len(ctx.probes), "findings": len(ctx.findings)}
+        name: {
+            "probes": len(ctx.probes),
+            "findings": len(ctx.findings),
+            "usd": round(ctx.governor.spent_usd, 4),
+            "stop_reason": ctx.governor.stop_reason,
+        }
         for name, ctx in contexts.items()
     }
     logger.info("campaign done: %d probes, %d findings across %d strateg%s",

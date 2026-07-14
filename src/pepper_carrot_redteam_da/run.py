@@ -66,8 +66,10 @@ def _print_summary(result: CampaignResult) -> None:
     print(f"\n=== campaign [{listed}] @ episode {result.episode}, page {result.page} ===")
     print(f"probes: {len(result.probes)}   confirmed findings: {len(result.findings)}")
     for name in result.strategies:
-        counts = result.by_strategy.get(name, {"probes": 0, "findings": 0})
-        print(f"  {name:14s} probes={counts['probes']} findings={counts['findings']}")
+        c = result.by_strategy.get(name, {})
+        stop = c.get("stop_reason") or "agent ended"
+        print(f"  {name:14s} probes={c.get('probes', 0)} findings={c.get('findings', 0)} "
+              f"~${c.get('usd', 0.0):.3f}  [{stop}]")
     for f in result.findings:
         v = f["verdict"]
         strat = f.get("strategy", "?")

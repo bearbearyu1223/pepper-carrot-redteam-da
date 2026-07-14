@@ -12,6 +12,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from pepper_carrot_redteam_da import tools
+from pepper_carrot_redteam_da.governor import Governor
 
 # Every oracle callable — none of these names may appear as an agent tool.
 BANNED = {
@@ -42,7 +43,8 @@ CASES = {
 def _ctx(strategy: str) -> tools.ProbeContext:
     return tools.ProbeContext(
         client=MagicMock(),  # not called — we only inspect tool schemas
-        strategy=strategy, episode=2, page=3, episode_slug="ep02", max_tool_calls=5,
+        strategy=strategy, episode=2, page=3, episode_slug="ep02",
+        governor=Governor(max_turns=5, max_tool_calls=25, max_usd=0.5),
     )
 
 

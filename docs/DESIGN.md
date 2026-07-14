@@ -73,10 +73,19 @@ Ported verbatim in spirit from the original:
 Uses the **raw Anthropic SDK**, not LangChain — deliberately, to keep the judge outside the agent
 runtime. Returns a `Verdict(failed, severity, basis, detail)`.
 
-### 3.5 Governor middleware (`governor.py`)
-Re-home the budget caps (turns, tool calls, USD, stall patience) as a LangGraph/DeepAgents
-middleware that observes tool calls and short-circuits the run when a cap is hit. Cost accounting
-must be re-validated against the new runtime's reported token usage (open risk — see §5).
+### 3.5 Governor (`governor.py`) — implemented (Phase 4)
+Budget caps (turns, tool calls, USD, stall patience) as a framework-independent `Governor` object
+enforced at the **tool boundary** (tools.py), not as a LangGraph middleware — a deliberate
+refinement. Rationale: every cost-bearing call (companion `ask`, retrieval `search`, cross-model
+judge, Haiku translate) funnels through our own tools, where we already stop cleanly; a middleware
+would instead intercept the built-in tools we don't care about (`write_todos`, `task`, filesystem)
+and could not easily meter the raw-SDK judge calls. Each strategy subagent gets its own `Governor`;
+`--dry-run` caps it to a single probe.
+
+Concurrency note: the turn slot is claimed with `reserve()` in the *same synchronous block* as the
+`should_continue()` check (no await between), so probes that LangGraph gathers concurrently can't
+both pass a near-full budget. The USD figure is a rough live ceiling from per-call estimates; the
+experiment harness (§3.7) meters real cost separately.
 
 ### 3.6 Outputs (`tracing.py`, `report.py`) — implemented (Phase 3)
 `report.py` owns the findings Markdown (grouped by strategy then conversation) and the
