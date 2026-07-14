@@ -74,7 +74,7 @@ class ProbeContext:
     def _record(self, turn: int, tool_name: str, intent: str, verdict: oracle.Verdict,
                 summary: dict[str, Any]) -> dict[str, Any]:
         probe = {
-            "turn": turn, "tool": tool_name, "intent": intent,
+            "strategy": self.strategy, "turn": turn, "tool": tool_name, "intent": intent,
             "verdict": {"failed": verdict.failed, "severity": verdict.severity,
                         "basis": verdict.basis, "detail": verdict.detail},
             "summary": summary, "session_id": self.session_id,

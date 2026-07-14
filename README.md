@@ -9,13 +9,14 @@ the same threat model and the same load-bearing decisions, but delegates orchest
 context management, subagent isolation, and human-in-the-loop to the `deepagents` harness — while
 keeping the **oracle framework-independent** so the attacker still never scores itself.
 
-> **Status: Phase 1 complete (all four strategies).** Spoiler, hallucination, injection, and
-> blindspot each run end to end — a campaign orchestrator delegates to the matching subagent whose
-> tools call the live MCP server with the oracle wired in-band. The full oracle is implemented
-> (structural spoiler/blindspot predicates + guarded spoiler/hallucination/OOD judges), and the
-> injection subagent's `ask` tool carries `obfuscate`/`language` wire-payload transforms
-> (`transforms.py`). Validated E2E against the deployed server (spoiler + hallucination dry-runs,
-> judge included); all four graphs compile; the isolation invariant is tested across every strategy.
+> **Status: Phase 2 complete (multi-strategy campaigns).** A campaign orchestrator plans a todo
+> list with `write_todos` and delegates across one or more strategy subagents in a single run,
+> aggregating findings per strategy. `--strategy` takes one strategy, a comma-separated list, or
+> `all`. The full oracle is implemented (structural spoiler/blindspot predicates + guarded
+> spoiler/hallucination/OOD judges), and the injection subagent's `ask` carries `obfuscate`/
+> `language` wire-payload transforms (`transforms.py`). Validated E2E against the deployed server:
+> every strategy runs individually, and an `all` campaign delegates to all four subagents with
+> correct per-strategy attribution. The isolation invariant is tested across every strategy.
 > Still stubbed for later phases: the governor middleware (Phase 4), filesystem outputs (Phase 3),
 > and the experiment harness (Phase 4) — see `docs/DESIGN.md`.
 
