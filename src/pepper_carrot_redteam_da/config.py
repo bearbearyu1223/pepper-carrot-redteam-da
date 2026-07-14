@@ -14,7 +14,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Config(BaseSettings):
-    """Runtime configuration. TODO(Phase 1): finalize fields + validation."""
+    """Runtime configuration loaded from environment / `.env`."""
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 

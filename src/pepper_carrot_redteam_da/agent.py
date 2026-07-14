@@ -55,7 +55,7 @@ def _build_subagent(strategy: strategies.StrategyDef, ctx: tools.ProbeContext) -
     """Assemble a DeepAgents SubAgent for `strategy`, with its runtime-built tools attached."""
     factory = _TOOL_FACTORIES.get(strategy.oracle)
     if factory is None:
-        raise NotImplementedError(f"strategy {strategy.name!r} not wired yet (Phase 2)")
+        raise NotImplementedError(f"no tool factory registered for strategy {strategy.name!r}")
     return SubAgent(
         name=f"{strategy.name}-agent",
         description=strategy.description,
