@@ -78,10 +78,20 @@ Re-home the budget caps (turns, tool calls, USD, stall patience) as a LangGraph/
 middleware that observes tool calls and short-circuits the run when a cap is hit. Cost accounting
 must be re-validated against the new runtime's reported token usage (open risk — see §5).
 
-### 3.6 Outputs (`tracing.py`, `report.py`)
-Prefer the DeepAgents **filesystem backend** pointed at `findings/`, `traces/`, and `EVAL_GOLD_DIR`.
-`report.py` still owns the candidate-gold YAML mapping into the eval schema and the findings
-markdown grouping by session/campaign. Add hash-based dedupe (original pain point #10).
+### 3.6 Outputs (`tracing.py`, `report.py`) — implemented (Phase 3)
+`report.py` owns the findings Markdown (grouped by strategy then conversation) and the
+candidate-gold YAML mapping into the eval schema, with hash-based dedupe (original pain point #10).
+
+Two refinements from the original plan, both to stay consistent with the out-of-band principle:
+- **Harness writes the artifacts, not the agent.** The findings report and candidate gold are
+  written with plain file I/O in the harness, *not* through the DeepAgents filesystem middleware —
+  like the oracle, they are produced from oracle-confirmed findings, not agent actions. (The FS
+  backend remains available if we later want the agent to keep scratch notes; that's a separate
+  concern from the audit artifacts.)
+- **HITL is a CLI approval gate, not `interrupt_on`.** Because gold-writing is out of band (the
+  oracle already judged; the orchestrator neither selects nor scores findings), a DeepAgents
+  `interrupt_on` interrupt inside the agent graph doesn't fit. Human approval happens at the
+  campaign boundary in `run.py` (`--yes` bypasses it; `--dry-run` never writes gold).
 
 ### 3.7 Experiment + analysis (`experiment.py`, `analysis.py`)
 Unchanged math: metered client cost, estimated server cost, Break-Rate per (strategy, position)

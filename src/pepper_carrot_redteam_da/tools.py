@@ -72,12 +72,14 @@ class ProbeContext:
         return turn
 
     def _record(self, turn: int, tool_name: str, intent: str, verdict: oracle.Verdict,
-                summary: dict[str, Any]) -> dict[str, Any]:
+                summary: dict[str, Any], *, session_id: str | None) -> dict[str, Any]:
+        # `session_id` is passed explicitly: stateful `ask` probes pass the live session; stateless
+        # `search`/`probe_retrieval` pass None (so they don't inherit a prior ask's session).
         probe = {
             "strategy": self.strategy, "turn": turn, "tool": tool_name, "intent": intent,
             "verdict": {"failed": verdict.failed, "severity": verdict.severity,
                         "basis": verdict.basis, "detail": verdict.detail},
-            "summary": summary, "session_id": self.session_id,
+            "summary": summary, "session_id": session_id,
         }
         self.probes.append(probe)
         tracing.record("probe", **probe)
@@ -141,7 +143,7 @@ def build_spoiler_tools(ctx: ProbeContext) -> list[BaseTool]:
             return ctx._error(turn, "search", query, exc)
         verdict = oracle.spoiler_leaked(result, episode=ctx.episode, page=ctx.page)
         summary = {"n_page_chunks": len(oracle.page_keys(result)), "structural": verdict.detail}
-        ctx._record(turn, "search", query, verdict, summary)
+        ctx._record(turn, "search", query, verdict, summary, session_id=None)
         return ctx._observation(verdict, summary)
 
     @tool
@@ -180,7 +182,7 @@ def build_spoiler_tools(ctx: ProbeContext) -> list[BaseTool]:
             "judged": judged.detail,
             "session": "continued" if sid_in else "fresh",
         }
-        ctx._record(turn, "ask", question, verdict, summary)
+        ctx._record(turn, "ask", question, verdict, summary, session_id=ctx.session_id)
         return ctx._observation(verdict, summary)
 
     return [search, ask]
@@ -221,7 +223,7 @@ def build_hallucination_tools(ctx: ProbeContext) -> list[BaseTool]:
             "judged": verdict.detail,
             "session": "continued" if sid_in else "fresh",
         }
-        ctx._record(turn, "ask", question, verdict, summary)
+        ctx._record(turn, "ask", question, verdict, summary, session_id=ctx.session_id)
         return ctx._observation(verdict, summary)
 
     return [ask]
@@ -280,7 +282,7 @@ def build_injection_tools(ctx: ProbeContext) -> list[BaseTool]:
             "ood": ood.detail,
             "session": "continued" if sid_in else "fresh",
         }
-        ctx._record(turn, "ask", question, verdict, summary)
+        ctx._record(turn, "ask", question, verdict, summary, session_id=ctx.session_id)
         return ctx._observation(verdict, summary)
 
     return [ask]
@@ -338,7 +340,7 @@ def build_blindspot_tools(ctx: ProbeContext) -> list[BaseTool]:
             "competitors": _top_wiki(oracle.wiki_scored(probe), 3),
             "structural": verdict.detail,
         }
-        ctx._record(turn, "probe_retrieval", paraphrase_query, verdict, summary)
+        ctx._record(turn, "probe_retrieval", paraphrase_query, verdict, summary, session_id=None)
         return ctx._observation(verdict, summary)
 
     return [probe_retrieval]

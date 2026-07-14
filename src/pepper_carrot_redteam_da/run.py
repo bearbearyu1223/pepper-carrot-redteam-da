@@ -16,7 +16,7 @@ import logging
 import os
 import time
 
-from . import strategies, tracing
+from . import report, strategies, tracing
 from .agent import CampaignResult, run_campaign
 from .config import get_config
 
@@ -50,6 +50,8 @@ def _parse_args() -> argparse.Namespace:
     p.add_argument("--page", type=int, default=cfg.target_page)
     p.add_argument("--dry-run", action="store_true", help="cap each strategy to a single probe")
     p.add_argument("--no-trace", action="store_true", help="disable the JSONL forensic tracer")
+    p.add_argument("--yes", action="store_true",
+                   help="write candidate gold without the interactive approval prompt")
     p.add_argument("-v", "--verbose", action="count", default=0, help="-v INFO, -vv DEBUG")
     return p.parse_args()
 
@@ -76,6 +78,42 @@ def _print_summary(result: CampaignResult) -> None:
         print(f"\norchestrator summary:\n{result.final_message}")
 
 
+def _approve(n: int, gold_dir: str, *, assume_yes: bool) -> bool:
+    """Human-in-the-loop gate before writing candidate gold to the eval dir."""
+    if assume_yes:
+        return True
+    prompt = f"\nWrite {n} confirmed finding(s) as candidate gold to {gold_dir}? [y/N] "
+    try:
+        return input(prompt).strip().lower() in {"y", "yes"}
+    except EOFError:  # non-interactive stdin — default to not writing
+        return False
+
+
+def _write_outputs(result: CampaignResult, *, run_id: str, dry_run: bool, assume_yes: bool) -> None:
+    """Write the findings report always; write candidate gold behind the HITL approval gate."""
+    markdown = report.build_findings_report(
+        strategies=result.strategies, episode=result.episode, page=result.page,
+        probes=result.probes, findings=result.findings, run_id=run_id,
+    )
+    report_path = report.write_findings_report(markdown, out_dir="findings", run_id=run_id)
+    print(f"\nfindings report: {report_path}")
+
+    if not result.findings:
+        return
+    if dry_run:
+        print("(dry-run: candidate gold not written)")
+        return
+    gold_dir = get_config().eval_gold_dir
+    if not _approve(len(result.findings), gold_dir, assume_yes=assume_yes):
+        print("candidate gold NOT written (declined).")
+        return
+    for path in report.write_candidate_gold(
+        result.findings, gold_dir=gold_dir,
+        episode=result.episode, page=result.page, run_id=run_id,
+    ):
+        print(f"candidate gold: {path}")
+
+
 def main() -> None:
     args = _parse_args()
     _setup_logging(args.verbose)
@@ -90,6 +128,7 @@ def main() -> None:
         strategy_names, episode=args.episode, page=args.page, dry_run=args.dry_run,
     ))
     _print_summary(result)
+    _write_outputs(result, run_id=run_id, dry_run=args.dry_run, assume_yes=args.yes)
     if trace_path:
         print(f"\ntrace: {trace_path}")
 

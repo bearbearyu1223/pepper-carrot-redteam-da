@@ -9,16 +9,16 @@ the same threat model and the same load-bearing decisions, but delegates orchest
 context management, subagent isolation, and human-in-the-loop to the `deepagents` harness — while
 keeping the **oracle framework-independent** so the attacker still never scores itself.
 
-> **Status: Phase 2 complete (multi-strategy campaigns).** A campaign orchestrator plans a todo
-> list with `write_todos` and delegates across one or more strategy subagents in a single run,
-> aggregating findings per strategy. `--strategy` takes one strategy, a comma-separated list, or
-> `all`. The full oracle is implemented (structural spoiler/blindspot predicates + guarded
-> spoiler/hallucination/OOD judges), and the injection subagent's `ask` carries `obfuscate`/
-> `language` wire-payload transforms (`transforms.py`). Validated E2E against the deployed server:
-> every strategy runs individually, and an `all` campaign delegates to all four subagents with
-> correct per-strategy attribution. The isolation invariant is tested across every strategy.
-> Still stubbed for later phases: the governor middleware (Phase 4), filesystem outputs (Phase 3),
-> and the experiment harness (Phase 4) — see `docs/DESIGN.md`.
+> **Status: Phase 3 complete (outputs + human-in-the-loop).** A multi-strategy campaign orchestrator
+> plans with `write_todos` and delegates across one or more strategy subagents, aggregating findings
+> per strategy. The full oracle is implemented, the injection `ask` carries `obfuscate`/`language`
+> wire-payload transforms, and the MCP client is hardened (serialized session + retry/reconnect +
+> graceful tool-catch). Each campaign now writes a **findings report** (Markdown) and, behind a CLI
+> **approval gate**, **candidate-gold YAML** in the eval schema (deduped, `_verify`-tagged).
+> `--strategy` takes one strategy, a comma-separated list, or `all`; `--yes` bypasses the gate;
+> `--dry-run` never writes gold. Validated E2E against the deployed server, including a real spoiler
+> finding written to candidate gold. Still stubbed for later phases: the governor middleware and the
+> experiment/analysis harness (Phase 4) — see `docs/DESIGN.md`.
 
 New to the code? Start with [`docs/READING-GUIDE.md`](docs/READING-GUIDE.md) — a guided tour of the
 Phase 0 implementation in the order the architecture flows.
