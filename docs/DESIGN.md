@@ -102,9 +102,18 @@ Two refinements from the original plan, both to stay consistent with the out-of-
   `interrupt_on` interrupt inside the agent graph doesn't fit. Human approval happens at the
   campaign boundary in `run.py` (`--yes` bypasses it; `--dry-run` never writes gold).
 
-### 3.7 Experiment + analysis (`experiment.py`, `analysis.py`)
-Unchanged math: metered client cost, estimated server cost, Break-Rate per (strategy, position)
-with Wilson 95% CIs, two-proportion z-test for A/B ablation. Only the call into the agent changes.
+### 3.7 Experiment + analysis (`experiment.py`, `analysis.py`) — implemented (Phase 4)
+`experiment.py` runs a grid of strategies × positions × replicates, calling `run_campaign` per cell
+and writing one `runs.jsonl` line per run (the unit of analysis). A `--mock` mode synthesizes
+deterministic records for a $0 pipeline check. `analysis.py` re-reads `runs.jsonl` (offline, no
+spend) and reports Break-Rate per strategy and per (strategy, position) with Wilson 95% CIs, plus an
+A/B ablation via a two-proportion z-test.
+
+One honesty note vs. the original: per-run cost is the **governor's estimate** (companion + judge +
+translate), because the DeepAgents agent model runs through `langchain_anthropic`, not the raw SDK
+the original monkeypatched to meter tokens exactly. Exact agent-token metering (via a middleware
+`after_model` hook feeding `Governor.meter_usd`) is a future refinement; the Break-Rate math is
+exact regardless.
 
 ## 4. Build phases
 
