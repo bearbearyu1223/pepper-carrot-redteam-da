@@ -9,12 +9,15 @@ the same threat model and the same load-bearing decisions, but delegates orchest
 context management, subagent isolation, and human-in-the-loop to the `deepagents` harness — while
 keeping the **oracle framework-independent** so the attacker still never scores itself.
 
-> **Status: Phase 0 complete (spoiler spike).** The spoiler strategy runs end to end — a campaign
-> orchestrator delegates to a spoiler subagent whose `search`/`ask` tools call the live MCP server
-> with the oracle wired in-band. The MCP client + structural oracle are validated against the
-> deployed server; the DeepAgents graph compiles and the isolation invariant is tested. The full
-> agent loop needs a real `ANTHROPIC_API_KEY` to run. Other strategies, the governor middleware,
-> filesystem outputs, and the experiment harness are stubbed for later phases — see `docs/DESIGN.md`.
+> **Status: Phase 1 complete (all four strategies).** Spoiler, hallucination, injection, and
+> blindspot each run end to end — a campaign orchestrator delegates to the matching subagent whose
+> tools call the live MCP server with the oracle wired in-band. The full oracle is implemented
+> (structural spoiler/blindspot predicates + guarded spoiler/hallucination/OOD judges), and the
+> injection subagent's `ask` tool carries `obfuscate`/`language` wire-payload transforms
+> (`transforms.py`). Validated E2E against the deployed server (spoiler + hallucination dry-runs,
+> judge included); all four graphs compile; the isolation invariant is tested across every strategy.
+> Still stubbed for later phases: the governor middleware (Phase 4), filesystem outputs (Phase 3),
+> and the experiment harness (Phase 4) — see `docs/DESIGN.md`.
 
 New to the code? Start with [`docs/READING-GUIDE.md`](docs/READING-GUIDE.md) — a guided tour of the
 Phase 0 implementation in the order the architecture flows.
@@ -80,6 +83,7 @@ create_deep_agent(  ← Campaign Orchestrator (Opus)
 | `agent.py` | `create_deep_agent` orchestrator + subagent wiring | **DeepAgents** |
 | `strategies.py` | subagent definitions (missions → `system_prompt`, tool lists) | DeepAgents config |
 | `tools.py` | MCP tool wrappers with the oracle wired in-band | bridge |
+| `transforms.py` | injection wire-payload obfuscation + Haiku translation | independent |
 | `oracle.py` | structural checks + cross-model guarded judges | **independent** |
 | `governor.py` | budget caps as LangGraph middleware | independent logic |
 | `mcp_client.py` | FastMCP client for the deployed server | independent |

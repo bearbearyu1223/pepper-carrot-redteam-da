@@ -56,8 +56,11 @@ subagents. Internally it:
 4. returns `{answer/result, verdict}` to the subagent as its observation.
 The subagent can read the verdict but has no tool that calls the judge. This is how ADR-0001
 survives inside a framework that would otherwise happily let the model score itself.
-`obfuscate` and `translate` are additional (deterministic / Haiku) tools exposed only to the
-injection subagent; they transform only the wire payload, never what the judge sees.
+`obfuscate` and `translate` (deterministic / Haiku, in `transforms.py`) are **parameters on the
+injection subagent's `ask` tool**, not separate tools — refined during Phase 1. They must transform
+only the wire payload while the structural search and the judge keep the plain-English `question`;
+making them separate tools would hand the model the encoded text and the judge would see bytes, not
+intent. As parameters they still reach only the injection subagent.
 
 ### 3.4 Oracle (`oracle.py`) — framework-independent
 Ported verbatim in spirit from the original:

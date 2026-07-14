@@ -1,4 +1,4 @@
-"""Campaign orchestrator — the DeepAgents half (ADR-0003).
+"""Campaign orchestrator — the DeepAgents half.
 
 Builds a deep agent that runs a red-team campaign and delegates each attack strategy to an
 isolated-context subagent via the built-in `task` tool. The orchestrator itself does not probe
@@ -33,7 +33,9 @@ findings — a separate oracle already judged them."""
 # Maps a strategy's oracle kind to the tool-factory that builds its subagent's tools.
 _TOOL_FACTORIES = {
     "spoiler": tools.build_spoiler_tools,
-    # Phase 1/2: "hallucination", "injection", "blindspot".
+    "hallucination": tools.build_hallucination_tools,
+    "injection": tools.build_injection_tools,
+    "blindspot": tools.build_blindspot_tools,
 }
 
 

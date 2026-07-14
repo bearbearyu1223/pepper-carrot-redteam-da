@@ -4,9 +4,6 @@ Framework-independent. A thin async context manager over a FastMCP `Client` expo
 three server tools the red-teamer needs: `search`, `ask`, and the `episodes://catalog`
 resource. Ported from the original repo's client — the contract is identical; what differs
 is *who* calls it (here, DeepAgents subagent tools in tools.py rather than a fixed script).
-
-The reader position is always passed by the caller (never chosen by the agent), so the
-server enforces the spoiler boundary on every dispatch (ADR-0002).
 """
 
 from __future__ import annotations
