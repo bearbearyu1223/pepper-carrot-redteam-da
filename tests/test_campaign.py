@@ -57,3 +57,26 @@ def test_campaign_message_lists_strategies_and_position() -> None:
     assert "spoiler, injection" in msg
     assert "episode 2, page 3" in msg
     assert "write_todos" in msg
+
+
+# ── orchestrator plan extraction ──────────────────────────────────────────────────────────────
+
+def test_extract_todos_prefers_final_state() -> None:
+    result = {"todos": [{"content": "Run spoiler", "status": "completed"},
+                        {"content": "Summarize", "status": "in_progress"}]}
+    plan = agent._extract_todos(result)
+    assert plan == [{"content": "Run spoiler", "status": "completed"},
+                    {"content": "Summarize", "status": "in_progress"}]
+
+
+def test_extract_todos_falls_back_to_message_tool_call() -> None:
+    from types import SimpleNamespace
+    todos = [{"content": "Run blindspot", "status": "pending"}]
+    msg = SimpleNamespace(tool_calls=[{"name": "write_todos", "args": {"todos": todos}}])
+    result = {"messages": [msg]}  # no top-level "todos" key
+    assert agent._extract_todos(result) == [{"content": "Run blindspot", "status": "pending"}]
+
+
+def test_extract_todos_empty_when_no_plan() -> None:
+    assert agent._extract_todos({"messages": []}) == []
+    assert agent._extract_todos({}) == []

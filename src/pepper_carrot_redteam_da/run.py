@@ -64,6 +64,11 @@ def _setup_logging(verbosity: int) -> None:
 def _print_summary(result: CampaignResult) -> None:
     listed = ", ".join(result.strategies)
     print(f"\n=== campaign [{listed}] @ episode {result.episode}, page {result.page} ===")
+    if result.plan:
+        print("plan (orchestrator write_todos):")
+        marks = {"completed": "✓", "in_progress": "→"}
+        for item in result.plan:
+            print(f"  {marks.get(item['status'], '·')} {item['content']}")
     print(f"probes: {len(result.probes)}   confirmed findings: {len(result.findings)}")
     for name in result.strategies:
         c = result.by_strategy.get(name, {})
