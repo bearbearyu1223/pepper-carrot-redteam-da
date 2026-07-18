@@ -30,7 +30,7 @@ observability). Branch: `feat/reflective-agent`. Each phase is committed separat
   angles_exhausted, open_hypotheses, next_plan, recommend_stop}`, forced structured output,
   `agent_model`, temp 0, reasons over coverage ledger + digest. Trigger every N probes and on
   stall (`reflect_patience` on `Governor`); expose as a `reflect` tool. `test_reflection.py`.
-- [ ] **Phase 3 — Orchestrator replanning.** Structured `by_strategy` findings fed back;
+- [x] **Phase 3 — Orchestrator replanning.** Structured `by_strategy` findings fed back;
   mid-campaign `write_todos` revision; `deepen-<strategy>` follow-up subagents; campaign budget
   pool. Update `CAMPAIGN_PROMPT` + `_extract_todos`. `test_campaign.py` updates.
 - [x] **Phase 4 — Cross-run memory.** `memory.py` + `memory/<strategy>.jsonl`; load + seed at

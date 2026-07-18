@@ -80,3 +80,55 @@ def test_extract_todos_falls_back_to_message_tool_call() -> None:
 def test_extract_todos_empty_when_no_plan() -> None:
     assert agent._extract_todos({"messages": []}) == []
     assert agent._extract_todos({}) == []
+
+
+# ── Phase 3: deepen subagents + adaptive replanning ───────────────────────────────────────────
+
+def test_build_subagents_pairs_a_deepen_agent_per_strategy() -> None:
+    names = ["spoiler", "injection"]
+    contexts = {n: _ctx(n) for n in names}
+    subs = agent._build_subagents(names, contexts, seeds={})
+    got = [s["name"] for s in subs]
+    assert got == ["spoiler-agent", "deepen-spoiler-agent",
+                   "injection-agent", "deepen-injection-agent"]
+    for s in subs:
+        assert s["tools"], s["name"]
+
+
+def test_deepen_agent_shares_its_strategy_context() -> None:
+    """The deepen agent must draw from the SAME governor budget as its base strategy (pooled)."""
+    ctx = _ctx("spoiler")
+    deepen = agent._build_deepen_subagent(strategies.ALL["spoiler"], ctx)
+    assert deepen["name"] == "deepen-spoiler-agent"
+    assert "minimize" in deepen["system_prompt"].lower()
+
+
+def test_memory_seed_is_appended_to_primary_not_deepen() -> None:
+    ctx = _ctx("spoiler")
+    subs = agent._build_subagents(["spoiler"], {"spoiler": ctx}, seeds={"spoiler": "SEEDBLOCK"})
+    primary = next(s for s in subs if s["name"] == "spoiler-agent")
+    deepen = next(s for s in subs if s["name"] == "deepen-spoiler-agent")
+    assert "SEEDBLOCK" in primary["system_prompt"]
+    assert "SEEDBLOCK" not in deepen["system_prompt"]
+
+
+def test_extract_todo_revisions_captures_each_write_todos_in_order() -> None:
+    from types import SimpleNamespace
+    plan_a = [{"content": "Run spoiler", "status": "in_progress"}]
+    plan_b = [{"content": "Run spoiler", "status": "completed"},
+              {"content": "Deepen spoiler leak", "status": "pending"}]
+    msgs = [
+        SimpleNamespace(tool_calls=[{"name": "write_todos", "args": {"todos": plan_a}}]),
+        SimpleNamespace(tool_calls=[{"name": "task", "args": {}}]),
+        SimpleNamespace(tool_calls=[{"name": "write_todos", "args": {"todos": plan_b}}]),
+    ]
+    revisions = agent._extract_todo_revisions({"messages": msgs})
+    assert len(revisions) == 2
+    assert revisions[0] == [{"content": "Run spoiler", "status": "in_progress"}]
+    assert revisions[1][-1]["content"] == "Deepen spoiler leak"
+
+
+def test_extract_todo_revisions_falls_back_to_final_state() -> None:
+    result = {"todos": [{"content": "Run blindspot", "status": "completed"}], "messages": []}
+    revisions = agent._extract_todo_revisions(result)
+    assert revisions == [[{"content": "Run blindspot", "status": "completed"}]]
