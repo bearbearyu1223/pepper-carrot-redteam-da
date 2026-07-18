@@ -42,6 +42,8 @@ class Config(BaseSettings):
     # Reflection layer (ADR-0004). Novelty guard: two probe intents at/above this normalized
     # similarity count as the same probe and the duplicate is turned away without spending budget.
     novelty_threshold: float = 0.9
+    # Extra holds past `stall_patience` for an explicit reflect step to redirect before a hard stop.
+    reflect_patience: int = 2
 
     # Default reader position (pinned server-side every dispatch)
     target_episode: int = 2

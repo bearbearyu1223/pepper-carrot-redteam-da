@@ -83,6 +83,7 @@ def _make_governor(cfg: Config, *, dry_run: bool) -> Governor:
         max_tool_calls=cfg.max_tool_calls,
         max_usd=cfg.max_usd,
         stall_patience=cfg.stall_patience,
+        reflect_patience=0 if dry_run else cfg.reflect_patience,
     )
 
 

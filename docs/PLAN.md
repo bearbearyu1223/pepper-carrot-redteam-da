@@ -26,7 +26,7 @@ observability). Branch: `feat/reflective-agent`. Each phase is committed separat
   reasoning digest surfaced in `_observation`; `novelty.py` (deterministic dedup vs prior *held*
   intents → advisory reject, no charge, no MCP call). Tests: `test_taxonomy_coverage.py`,
   `test_novelty.py`; update isolation test arg sets.
-- [ ] **Phase 2 — Structured reflect.** `reflection.py`: `reflect(...) -> Reflection{learned,
+- [x] **Phase 2 — Structured reflect.** `reflection.py`: `reflect(...) -> Reflection{learned,
   angles_exhausted, open_hypotheses, next_plan, recommend_stop}`, forced structured output,
   `agent_model`, temp 0, reasons over coverage ledger + digest. Trigger every N probes and on
   stall (`reflect_patience` on `Governor`); expose as a `reflect` tool. `test_reflection.py`.

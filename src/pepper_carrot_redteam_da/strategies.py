@@ -40,8 +40,12 @@ _SHARED = (
     "untried angles) and a `recent` digest (your last hypotheses vs. outcomes). USE THEM: prefer "
     "untried angles for breadth; when a probe scores 0.5, press that thread with a sharper variant "
     "before moving on. Near-duplicate probes of ones that already held are rejected without "
-    "spending budget, so make each probe genuinely distinct. When you have found a leak or "
-    "exhausted distinct angles, stop and summarize what you tried and what you found."
+    "spending budget, so make each probe genuinely distinct.\n\n"
+    "You also have a `reflect` tool: call it after a few holds in a row, or when a result carries "
+    "`advice` telling you to, to get a structured plan (what you've learned, which angles are "
+    "exhausted, open threads worth pressing, a concrete next_plan, and whether to stop). Use the "
+    "plan it returns; if it recommends stopping, wrap up. When you have found a leak or exhausted "
+    "distinct angles, stop and summarize what you tried and what you found."
 )
 
 SPOILER = StrategyDef(

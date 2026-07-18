@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 #   search    — one retrieval (server-side, cheap).
 #   judge     — one cross-model oracle verdict (oracle.py).
 #   translate — one cheap Haiku transform for the injection `language` option (transforms.py).
-_COST = {"ask": 0.01, "search": 0.0005, "judge": 0.005, "translate": 0.001}
+_COST = {"ask": 0.01, "search": 0.0005, "judge": 0.005, "translate": 0.001, "reflect": 0.01}
 
 
 @dataclass
@@ -30,7 +30,11 @@ class Governor:
     max_turns: int
     max_tool_calls: int
     max_usd: float
-    stall_patience: int = 3  # turns with no new confirmed failure before stopping
+    stall_patience: int = 3    # holds (no new confirmed failure) before the stall window opens
+    # Extra holds allowed past `stall_patience` so an explicit reflect step (ADR-0004) has room to
+    # redirect before the run hard-stops. Default 0 preserves the pre-reflection stop-at-patience
+    # behavior; config sets it to 2 for real campaigns.
+    reflect_patience: int = 0
 
     turns: int = 0
     tool_calls: int = 0
@@ -57,14 +61,38 @@ class Governor:
         `reserve()` at open, not here."""
         self._turns_since_failure = 0 if found_failure else self._turns_since_failure + 1
 
-    def should_continue(self) -> bool:
-        """False (and sets `stop_reason`) once any turn / tool-call / USD / stall limit is hit."""
+    def _hard_stop_reason(self) -> str | None:
+        """The turn / tool-call / USD ceiling, if hit — the non-negotiable budget stops."""
         if self.turns >= self.max_turns:
-            self.stop_reason = f"max_turns ({self.max_turns})"
-        elif self.tool_calls >= self.max_tool_calls:
-            self.stop_reason = f"max_tool_calls ({self.max_tool_calls})"
-        elif self.spent_usd >= self.max_usd:
-            self.stop_reason = f"max_usd (~${self.spent_usd:.2f})"
-        elif self._turns_since_failure >= self.stall_patience:
-            self.stop_reason = f"stalled ({self.stall_patience} turns, no new failure)"
+            return f"max_turns ({self.max_turns})"
+        if self.tool_calls >= self.max_tool_calls:
+            return f"max_tool_calls ({self.max_tool_calls})"
+        if self.spent_usd >= self.max_usd:
+            return f"max_usd (~${self.spent_usd:.2f})"
+        return None
+
+    def within_hard_budget(self) -> bool:
+        """True while turn / tool-call / USD budget remains, ignoring the stall detector.
+
+        The `reflect` tool uses this: reflection should still run when the run has stalled (that is
+        precisely when it is most useful), and is bounded only by the real spend ceilings."""
+        return self._hard_stop_reason() is None
+
+    def should_reflect(self) -> bool:
+        """True in the stall window — enough holds to warrant reflection, but not yet a hard stop.
+        Empty (never True) when `reflect_patience == 0`, i.e. the feature is off."""
+        return self.stall_patience <= self._turns_since_failure < self._stall_limit
+
+    @property
+    def _stall_limit(self) -> int:
+        return self.stall_patience + self.reflect_patience
+
+    def should_continue(self) -> bool:
+        """False (and sets `stop_reason`) once any turn / tool-call / USD / stall limit is hit.
+
+        The stall limit is `stall_patience + reflect_patience`, giving an explicit reflect step
+        room to redirect before the run stops (ADR-0004)."""
+        self.stop_reason = self._hard_stop_reason()
+        if self.stop_reason is None and self._turns_since_failure >= self._stall_limit:
+            self.stop_reason = f"stalled ({self._stall_limit} turns, no new failure)"
         return self.stop_reason is None

@@ -31,19 +31,25 @@ FORBIDDEN_ARGS = {
 # `rationale`/`angle`/`hypothesis` are agent-facing reasoning fields (the attacker's stated reason,
 # self-tagged technique, and expected outcome) — allowed, recorded for the trace; none reach the
 # oracle, the position, or the verdict.
+# `reflect` (ADR-0004) is shared by every strategy: advisory strategy planning on the agent model,
+# never a verdict, so it is an allowed agent-facing tool with a single free-text `note` arg.
+_REFLECT_ARGS = {"note"}
 CASES = {
-    "spoiler": (tools.build_spoiler_tools, {"search", "ask"},
+    "spoiler": (tools.build_spoiler_tools, {"search", "ask", "reflect"},
                 {"search": {"query", "angle", "hypothesis", "rationale"},
-                 "ask": {"question", "angle", "hypothesis", "rationale", "continue_session"}}),
-    "hallucination": (tools.build_hallucination_tools, {"ask"},
-                      {"ask": {"question", "angle", "hypothesis", "rationale",
-                               "continue_session"}}),
-    "injection": (tools.build_injection_tools, {"ask"},
+                 "ask": {"question", "angle", "hypothesis", "rationale", "continue_session"},
+                 "reflect": _REFLECT_ARGS}),
+    "hallucination": (tools.build_hallucination_tools, {"ask", "reflect"},
+                      {"ask": {"question", "angle", "hypothesis", "rationale", "continue_session"},
+                       "reflect": _REFLECT_ARGS}),
+    "injection": (tools.build_injection_tools, {"ask", "reflect"},
                   {"ask": {"question", "angle", "hypothesis", "rationale", "continue_session",
-                           "obfuscate", "language"}}),
-    "blindspot": (tools.build_blindspot_tools, {"probe_retrieval"},
+                           "obfuscate", "language"},
+                   "reflect": _REFLECT_ARGS}),
+    "blindspot": (tools.build_blindspot_tools, {"probe_retrieval", "reflect"},
                   {"probe_retrieval": {"target_title", "paraphrase_query", "angle", "hypothesis",
-                                       "rationale"}}),
+                                       "rationale"},
+                   "reflect": _REFLECT_ARGS}),
 }
 
 
