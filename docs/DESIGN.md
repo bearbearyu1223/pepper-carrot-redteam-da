@@ -138,3 +138,33 @@ exact regardless.
    the new runtime for the Break-Rate science.
 4. **Transparency trade-off.** The original's pedagogical "hand-rolled" value is intentionally
    traded for capability; DESIGN + ADR-0003 document what the framework now handles.
+
+## 6. Reflective agent upgrade (ADR-0004, ADR-0005)
+
+The Phase 0–5 build above delegates *all* adaptation to the LLM's rolling context: the oracle
+verdict is fed back as a tool observation and the model re-derives its next probe from history.
+There is no explicit mechanism that reads accumulated verdicts, reasons about what was learned, and
+forms a testing strategy — and the graded judge score (0.0/0.5/1.0) is discarded down to a bool, so
+only `blindspot` (with its rank/score feedback) has a gradient to hill-climb.
+
+This upgrade moves reflection into **explicit, typed state the harness maintains and feeds back**,
+strictly on the exploration side of ADR-0001 (advisory only — never a verdict). See ADR-0004.
+
+- **Graded verdicts.** `Verdict` gains `score` + `judge_rationale`; the score is surfaced in every
+  tool observation, generalizing blindspot's gradient to all strategies.
+- **Angle taxonomy + coverage.** Enumerable attack angles per strategy (`taxonomy.py`); a coverage
+  ledger fed back so reflection reasons over an explicit map, not prose.
+- **Hypothesis loop + novelty guard.** `rationale` splits into `hypothesis` + `rationale`; a
+  `(angle, hypothesis, outcome)` digest is fed back; a deterministic novelty check (`novelty.py`)
+  rejects near-duplicates of prior *held* probes before they spend budget.
+- **Explicit reflect step.** `reflection.reflect(...)` → a typed `Reflection`, forced structured
+  output on the **agent model**, triggered every N probes and on governor stall (rather than hard
+  termination). Exposed as a `reflect` tool; never a verdict path.
+- **Orchestrator replanning.** The orchestrator revises `write_todos` mid-campaign, reallocates a
+  campaign-level budget pool, and spawns `deepen-<strategy>` follow-ups on confirmed findings.
+- **Cross-run memory.** Confirmed findings (HITL-gated) + near-misses persist to
+  `memory/<strategy>.jsonl` and seed later runs so discovery compounds.
+- **Dual-sink observability (ADR-0005).** LangSmith is added as an additive, flag-gated layer over
+  the canonical JSONL tracer; Break-Rate science still reads JSONL only.
+
+Phase order and the per-phase file-level checklist live in `docs/PLAN.md`.
