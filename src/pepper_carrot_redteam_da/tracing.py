@@ -17,6 +17,12 @@ import threading
 import time
 from typing import Any
 
+# Bump when the shape of any traced record changes in a way an offline reader must key on.
+# Emitted once per run in the `run_meta` record so renderers/analysis can branch on it.
+#   1 — baseline (Phase 0–5 build)
+#   2 — graded verdicts (score + judge_rationale), run_meta record (ADR-0004)
+SCHEMA_VERSION = 2
+
 _probe_ctx: contextvars.ContextVar[dict[str, Any] | None] = contextvars.ContextVar(
     "probe_ctx", default=None
 )

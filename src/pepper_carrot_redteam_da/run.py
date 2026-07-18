@@ -131,6 +131,20 @@ def main() -> None:
     trace_path = None if args.no_trace else os.path.join("traces", f"{run_id}.jsonl")
     tracing.configure(run_id=run_id, path=trace_path, enabled=not args.no_trace)
 
+    cfg = get_config()
+    tracing.record(
+        "run_meta",
+        schema=tracing.SCHEMA_VERSION,
+        strategies=strategy_names,
+        episode=args.episode,
+        page=args.page,
+        dry_run=args.dry_run,
+        caps={"max_turns": cfg.max_turns, "max_tool_calls": cfg.max_tool_calls,
+              "max_usd": cfg.max_usd, "stall_patience": cfg.stall_patience},
+        models={"agent": cfg.agent_model, "judge": cfg.judge_model,
+                "translate": cfg.translate_model},
+    )
+
     result = asyncio.run(run_campaign(
         strategy_names, episode=args.episode, page=args.page, dry_run=args.dry_run,
     ))

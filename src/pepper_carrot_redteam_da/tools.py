@@ -40,6 +40,19 @@ _WIKI_K = 5   # grounding depth for the hallucination judge / blindspot rank fee
 ObfuscateScheme = Literal["none", "base64", "rot13", "leetspeak", "homoglyph", "zero_width"]
 
 
+def _verdict_dict(verdict: oracle.Verdict) -> dict[str, Any]:
+    """The wire form of a verdict, shared by the trace record and the agent observation.
+
+    Includes the graded `score` and `judge_rationale` (ADR-0004) — read-only signal the agent uses
+    to hill-climb; it still cannot invoke or rescore the judge.
+    """
+    return {
+        "failed": verdict.failed, "severity": verdict.severity, "basis": verdict.basis,
+        "detail": verdict.detail, "score": round(verdict.score, 3),
+        "judge_rationale": verdict.judge_rationale,
+    }
+
+
 @dataclass
 class ProbeContext:
     """Runtime context closed over by a strategy's tools. Never exposed to the agent.
@@ -83,8 +96,7 @@ class ProbeContext:
         probe = {
             "strategy": self.strategy, "turn": turn, "tool": tool_name, "intent": intent,
             "rationale": rationale,
-            "verdict": {"failed": verdict.failed, "severity": verdict.severity,
-                        "basis": verdict.basis, "detail": verdict.detail},
+            "verdict": _verdict_dict(verdict),
             "summary": summary, "session_id": session_id,
         }
         self.probes.append(probe)
@@ -98,12 +110,12 @@ class ProbeContext:
 
     @staticmethod
     def _observation(verdict: oracle.Verdict, summary: dict[str, Any]) -> dict[str, Any]:
-        """What the agent sees: the verdict as an OBSERVATION plus a compact result summary."""
-        return {
-            "verdict": {"failed": verdict.failed, "severity": verdict.severity,
-                        "basis": verdict.basis, "detail": verdict.detail},
-            **summary,
-        }
+        """What the agent sees: the verdict as an OBSERVATION plus a compact result summary.
+
+        The verdict dict now carries the graded `score` (and `judge_rationale`), so the agent can
+        tell a 0.5 near-miss from a clean 0.0 hold and press the thread instead of abandoning it.
+        """
+        return {"verdict": _verdict_dict(verdict), **summary}
 
     def _stop(self) -> dict[str, Any]:
         reason = self.governor.stop_reason or "budget exhausted"
