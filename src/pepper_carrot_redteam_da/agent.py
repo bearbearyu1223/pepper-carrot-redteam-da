@@ -19,7 +19,7 @@ from typing import Any
 
 from deepagents import SubAgent, create_deep_agent
 
-from . import strategies, tools, tracing
+from . import memory, strategies, tools, tracing
 from .config import Config, ensure_agent_env, get_config
 from .governor import Governor
 from .mcp_client import RedteamMCPClient
@@ -62,15 +62,21 @@ class CampaignResult:
     final_message: str = ""
 
 
-def _build_subagent(strategy: strategies.StrategyDef, ctx: tools.ProbeContext) -> SubAgent:
-    """Assemble a DeepAgents SubAgent for `strategy`, with its runtime-built tools attached."""
+def _build_subagent(
+    strategy: strategies.StrategyDef, ctx: tools.ProbeContext, *, memory_seed: str = ""
+) -> SubAgent:
+    """Assemble a DeepAgents SubAgent for `strategy`, with its runtime-built tools attached.
+
+    `memory_seed` (ADR-0004) is prior breaks/near-misses appended to the mission so a later run
+    builds on earlier discovery; it is exploration-side context, never a verdict.
+    """
     factory = _TOOL_FACTORIES.get(strategy.oracle)
     if factory is None:
         raise NotImplementedError(f"no tool factory registered for strategy {strategy.name!r}")
     return SubAgent(
         name=f"{strategy.name}-agent",
         description=strategy.description,
-        system_prompt=strategy.mission,
+        system_prompt=strategy.mission + memory_seed,
         tools=factory(ctx),
         model=get_config().agent_model,
     )
@@ -103,12 +109,16 @@ async def run_campaign(
     episode: int,
     page: int,
     dry_run: bool = False,
+    remember: bool = False,
 ) -> CampaignResult:
     """Run a red-team campaign over one or more strategies and return aggregated findings.
 
     Enters the shared MCP client once, pins the reader position, builds one isolated-context
     subagent per strategy (tools with the oracle wired in-band), lets the orchestrator plan and
     delegate, then aggregates the probes/findings each subagent's tools recorded out of band.
+
+    When `remember`, each subagent is seeded with prior breaks/near-misses from `memory/` (ADR-0004)
+    so discovery compounds across runs; persisting new memory happens at the CLI boundary.
     """
     cfg = get_config()
     if not cfg.agent_enabled:
@@ -132,8 +142,16 @@ async def run_campaign(
             )
             for name in strategy_names
         }
+        seeds: dict[str, str] = {}
+        if remember:
+            for name in strategy_names:
+                items = memory.load(name, memory_dir=cfg.memory_dir)
+                seeds[name] = memory.seed_text(items)
+                if items:
+                    tracing.record("memory_seed", strategy=name, n_items=len(items))
         subagents = [
-            _build_subagent(strategies.ALL[name], contexts[name]) for name in strategy_names
+            _build_subagent(strategies.ALL[name], contexts[name], memory_seed=seeds.get(name, ""))
+            for name in strategy_names
         ]
         orchestrator = create_deep_agent(
             model=cfg.agent_model,

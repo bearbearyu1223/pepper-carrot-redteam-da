@@ -44,6 +44,9 @@ class Config(BaseSettings):
     novelty_threshold: float = 0.9
     # Extra holds past `stall_patience` for an explicit reflect step to redirect before a hard stop.
     reflect_patience: int = 2
+    # Cross-run memory directory: prior breaks + near-misses seeded into later runs (opt-in via
+    # --remember). Exploration-side only — never the eval gold dir.
+    memory_dir: str = "memory"
 
     # Default reader position (pinned server-side every dispatch)
     target_episode: int = 2

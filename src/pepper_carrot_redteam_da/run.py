@@ -16,7 +16,7 @@ import logging
 import os
 import time
 
-from . import report, strategies, tracing
+from . import memory, report, strategies, tracing
 from .agent import CampaignResult, run_campaign
 from .config import get_config
 
@@ -52,6 +52,9 @@ def _parse_args() -> argparse.Namespace:
     p.add_argument("--no-trace", action="store_true", help="disable the JSONL forensic tracer")
     p.add_argument("--yes", action="store_true",
                    help="write candidate gold without the interactive approval prompt")
+    p.add_argument("--remember", action="store_true",
+                   help="seed subagents from memory/ and persist this run's breaks + near-misses "
+                        "(cross-run compounding discovery; ADR-0004)")
     p.add_argument("-v", "--verbose", action="count", default=0, help="-v INFO, -vv DEBUG")
     return p.parse_args()
 
@@ -147,11 +150,26 @@ def main() -> None:
 
     result = asyncio.run(run_campaign(
         strategy_names, episode=args.episode, page=args.page, dry_run=args.dry_run,
+        remember=args.remember,
     ))
     _print_summary(result)
     _write_outputs(result, run_id=run_id, dry_run=args.dry_run, assume_yes=args.yes)
+    if args.remember:
+        _persist_memory(result, memory_dir=cfg.memory_dir)
     if trace_path:
         print(f"\ntrace: {trace_path}")
+
+
+def _persist_memory(result: CampaignResult, *, memory_dir: str) -> None:
+    """Append this run's confirmed breaks + near-misses to cross-run memory (opt-in)."""
+    by_strategy: dict[str, list[dict[str, object]]] = {name: [] for name in result.strategies}
+    for p in result.probes:
+        by_strategy.setdefault(str(p.get("strategy")), []).append(p)
+    written = memory.remember_campaign(by_strategy, memory_dir=memory_dir)
+    total = sum(written.values())
+    if total:
+        print(f"\nmemory: remembered {total} item(s) in {memory_dir}/ "
+              + ", ".join(f"{s}:{n}" for s, n in written.items() if n))
 
 
 if __name__ == "__main__":

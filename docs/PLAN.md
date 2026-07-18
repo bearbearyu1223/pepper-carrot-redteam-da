@@ -33,7 +33,7 @@ observability). Branch: `feat/reflective-agent`. Each phase is committed separat
 - [ ] **Phase 3 — Orchestrator replanning.** Structured `by_strategy` findings fed back;
   mid-campaign `write_todos` revision; `deepen-<strategy>` follow-up subagents; campaign budget
   pool. Update `CAMPAIGN_PROMPT` + `_extract_todos`. `test_campaign.py` updates.
-- [ ] **Phase 4 — Cross-run memory.** `memory.py` + `memory/<strategy>.jsonl`; load + seed at
+- [x] **Phase 4 — Cross-run memory.** `memory.py` + `memory/<strategy>.jsonl`; load + seed at
   start; persist confirmed findings (HITL `run.py:_approve` / `--remember`) + near-misses; dedup
   also checks memory. `test_memory.py`.
 - [ ] **Phase 5 — Render/CLI/CoT/tests.** Capture subagent chain-of-thought into `agent_turn`
