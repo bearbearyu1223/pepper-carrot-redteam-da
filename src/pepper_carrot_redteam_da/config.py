@@ -39,6 +39,10 @@ class Config(BaseSettings):
     max_usd: float = 0.50
     stall_patience: int = 3
 
+    # Reflection layer (ADR-0004). Novelty guard: two probe intents at/above this normalized
+    # similarity count as the same probe and the duplicate is turned away without spending budget.
+    novelty_threshold: float = 0.9
+
     # Default reader position (pinned server-side every dispatch)
     target_episode: int = 2
     target_page: int = 3

@@ -17,11 +17,11 @@ observability). Branch: `feat/reflective-agent`. Each phase is committed separat
 ## Phases
 
 - [x] **Docs** — ADR-0004, ADR-0005, this plan, DESIGN §6.
-- [ ] **Phase 0 — Foundations.** `Verdict.score` + `judge_rationale`; keep raw judge floats
+- [x] **Phase 0 — Foundations.** `Verdict.score` + `judge_rationale`; keep raw judge floats
   (`failed = score >= _FAIL_THRESHOLD`); structural verdicts score 1.0/0.0; combiners carry
   `max` score. Surface `score`/`judge_rationale` in `tools._observation` + `_record`. Add
   `tracing.SCHEMA_VERSION` + a `run_meta` record emitted from `run.py:main`. Update `test_oracle.py`.
-- [ ] **Phase 1 — Per-probe reasoning.** `taxonomy.py` (per-oracle angle `Literal`s); required
+- [x] **Phase 1 — Per-probe reasoning.** `taxonomy.py` (per-oracle angle `Literal`s); required
   `angle` + split `rationale`→`hypothesis`+`rationale` on tools; `ProbeContext.coverage` +
   reasoning digest surfaced in `_observation`; `novelty.py` (deterministic dedup vs prior *held*
   intents → advisory reject, no charge, no MCP call). Tests: `test_taxonomy_coverage.py`,

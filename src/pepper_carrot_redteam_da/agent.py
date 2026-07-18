@@ -127,6 +127,7 @@ async def run_campaign(
             name: tools.ProbeContext(
                 client=client, strategy=name, episode=episode, page=page,
                 episode_slug=slug, governor=_make_governor(cfg, dry_run=dry_run),
+                novelty_threshold=cfg.novelty_threshold,
             )
             for name in strategy_names
         }

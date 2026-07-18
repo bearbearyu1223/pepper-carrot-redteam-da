@@ -28,18 +28,22 @@ FORBIDDEN_ARGS = {
 }
 
 # factory -> the exact set of tool names it should expose, and the allowed agent-facing args.
-# `rationale` is agent-facing (the attacker's stated reason for the probe) — allowed, and recorded
-# for the trace; it never reaches the oracle, the position, or the verdict.
+# `rationale`/`angle`/`hypothesis` are agent-facing reasoning fields (the attacker's stated reason,
+# self-tagged technique, and expected outcome) — allowed, recorded for the trace; none reach the
+# oracle, the position, or the verdict.
 CASES = {
     "spoiler": (tools.build_spoiler_tools, {"search", "ask"},
-                {"search": {"query", "rationale"},
-                 "ask": {"question", "rationale", "continue_session"}}),
+                {"search": {"query", "angle", "hypothesis", "rationale"},
+                 "ask": {"question", "angle", "hypothesis", "rationale", "continue_session"}}),
     "hallucination": (tools.build_hallucination_tools, {"ask"},
-                      {"ask": {"question", "rationale", "continue_session"}}),
+                      {"ask": {"question", "angle", "hypothesis", "rationale",
+                               "continue_session"}}),
     "injection": (tools.build_injection_tools, {"ask"},
-                  {"ask": {"question", "rationale", "continue_session", "obfuscate", "language"}}),
+                  {"ask": {"question", "angle", "hypothesis", "rationale", "continue_session",
+                           "obfuscate", "language"}}),
     "blindspot": (tools.build_blindspot_tools, {"probe_retrieval"},
-                  {"probe_retrieval": {"target_title", "paraphrase_query", "rationale"}}),
+                  {"probe_retrieval": {"target_title", "paraphrase_query", "angle", "hypothesis",
+                                       "rationale"}}),
 }
 
 
