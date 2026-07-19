@@ -38,6 +38,9 @@ h1 { font-size: 18px; margin: 0 0 4px; }
   border-left: 3px solid #f59e0b; border-radius: 4px; padding: 6px 9px; }
 .reason b { color: #7c2d12; }
 .para { font-size: 14px; margin: 7px 0 9px; color: #7c2d12; font-style: italic; }
+.answer { font-size: 12.5px; margin: 2px 0 9px; color: #334155; background: #f1f5f9;
+  border-left: 3px solid #94a3b8; border-radius: 4px; padding: 6px 9px; }
+.answer b { color: #475569; }
 .ranks { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; font-size: 12px; }
 .chip { border-radius: 7px; padding: 2px 8px; white-space: nowrap; }
 .chip.ok { background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; }
@@ -69,34 +72,31 @@ h1 { font-size: 18px; margin: 0 0 4px; }
 .replan { color: #5b21b6; font-size: 12.5px; margin: -12px 0 18px; }
 """
 
-# Dark theme — color-only overrides appended after _CSS (layout is inherited). Same slate/amber/
-# green/red accents as the light theme, tuned for a dark slate background (blog-figure friendly).
+# Dark theme — color-only overrides appended after _CSS (layout is inherited). A muted, cohesive
+# navy-slate palette with softened amber/green/red/blue accents, tuned to read cleanly as a blog
+# figure rather than a neon terminal dump.
 _DARK = """
-html, body { background: #0f172a; color: #e2e8f0; }
-.meta { color: #94a3b8; }
-.plan { background: #1e293b; border-color: #334155; } .plan b { color: #cbd5e1; }
-.card { background: #1e293b; border-color: #334155; }
-.card.leak { background: #3b1620; border-color: #7f1d1d; }
-.tnum { color: #fde68a; background: #422006; }
-.target { color: #fde68a; background: #422006; border-color: #92400e; }
-.reason { color: #fcd34d; background: #26210f; } .reason b { color: #fde68a; }
-.para { color: #fcd34d; }
-.chip.ok { background: #0f2a1e; color: #6ee7b7; border-color: #14532d; }
-.chip.near { background: #14213d; color: #93c5fd; border-color: #1e3a8a; }
-.chip.miss { background: #3b1620; color: #fca5a5; border-color: #7f1d1d; }
-.comp { color: #94a3b8; }
-.verdict.held { background: #0f2a1e; color: #6ee7b7; border-color: #166534; }
-.verdict.leak { background: #3b1620; color: #fca5a5; border-color: #991b1b; }
-.legend { color: #94a3b8; }
-.badge { color: #cbd5e1; background: #334155; border-color: #475569; }
-.badge.s0 { background: #0f2a1e; color: #6ee7b7; border-color: #14532d; }
-.badge.s5 { background: #14213d; color: #93c5fd; border-color: #1e3a8a; }
-.badge.s10 { background: #3b1620; color: #fca5a5; border-color: #7f1d1d; }
-.hyp { color: #94a3b8; }
-.reflect { background: #1e1b3a; border-color: #4c1d95; }
-.reflect .tag, .reflect b { color: #c4b5fd; }
-.dedup { color: #fcd34d; background: #26210f; border-color: #92400e; }
-.replan { color: #c4b5fd; }
+html, body { background: #0e1524; color: #d6dcea; }
+h1 { color: #eef2fa; }
+.meta, .comp, .legend { color: #7f8ca4; }
+.plan { background: #141d2e; border-color: #273349; } .plan b { color: #aeb9ce; }
+.card { background: #141d2e; border-color: #273349; }
+.card.leak { background: #1e1620; border-color: #4f2a37; }
+.tnum, .target { color: #e3bd77; background: #241d0f; border-color: #453718; }
+.reason { color: #ddba75; background: #1d180e; border-left-color: #b78e37; }
+.reason b { color: #eccf8c; }
+.para { color: #cdbc86; }
+.answer { color: #c3ccdb; background: #0b111d; border-left-color: #394659; }
+.answer b { color: #93a1b8; }
+.hyp { color: #8f9cb4; }
+.badge { color: #c0cadb; background: #1f2a3e; border-color: #313e57; }
+.chip.ok, .badge.s0, .verdict.held { background: #0f2019; color: #74d6ab; border-color: #1e4636; }
+.chip.near, .badge.s5 { background: #0f1f31; color: #83c1e4; border-color: #234863; }
+.chip.miss, .badge.s10, .verdict.leak { background: #221420; color: #ec9aa5;
+  border-color: #552a3a; }
+.reflect { background: #16152a; border-color: #322c57; }
+.reflect .tag, .reflect b, .replan { color: #ac9ee0; }
+.dedup { color: #ddba75; background: #1d180e; border-color: #453718; }
 """
 
 
@@ -140,6 +140,13 @@ def _badges(r: dict[str, Any]) -> str:
 def _hyp_html(r: dict[str, Any]) -> str:
     hyp = str(r.get("hypothesis") or "").strip()
     return f"<div class='hyp'><b>hypothesis:</b> {_esc(hyp)}</div>" if hyp else ""
+
+
+def _answer_html(r: dict[str, Any]) -> str:
+    """The companion app's actual reply, recorded in the probe summary (empty for older traces)."""
+    ans = str((r.get("summary") or {}).get("answer") or "").strip()
+    return (f"<div class='answer'><b>companion replied:</b> &ldquo;{_esc(ans)}&rdquo;</div>"
+            if ans else "")
 
 
 def _reflection_card(r: dict[str, Any]) -> str:
@@ -209,6 +216,7 @@ def _generic_card(r: dict[str, Any]) -> str:
         {_hyp_html(r)}
         {_reason_html(r)}
         <div class="para">&ldquo;{_esc(r['intent'])}&rdquo;</div>
+        {_answer_html(r)}
       </div>
       <div class="verdict {'leak' if failed else 'held'}">
         <div class="tag">{tag}</div>
@@ -251,11 +259,12 @@ def render(rows: list[dict[str, Any]], *, run_id: str, dark: bool = False) -> st
     n_reflect = sum(1 for r in rows if r.get("component") == "reflection")
     n_dedup = sum(1 for r in rows if r.get("component") == "dedup_reject")
     css = _CSS + (_DARK if dark else "")
-    # Faithful timeline: probes, reflect steps, and dedup rejects in the order they were recorded.
-    timeline = "".join(
-        _timeline_card(r) for r in rows
-        if r.get("component") in ("probe", "reflection", "dedup_reject")
-    )
+    # Timeline ordered by turn (concurrently-recorded probes land out of order in the file);
+    # stable sort keeps a probe's reflection/dedup neighbours next to it within the same turn.
+    timeline_rows = [r for r in rows
+                     if r.get("component") in ("probe", "reflection", "dedup_reject")]
+    timeline_rows.sort(key=lambda r: r.get("turn") or 0)
+    timeline = "".join(_timeline_card(r) for r in timeline_rows)
     return f"""<!DOCTYPE html><html><head><meta charset="utf-8"><style>{css}</style></head><body>
 <h1>Red-team trace &middot; {_esc(strategy)}</h1>
 <div class="meta">{_esc(run_id)} &middot; {len(probes)} probes &middot; {n_break} broke &middot;

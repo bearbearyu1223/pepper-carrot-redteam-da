@@ -57,8 +57,8 @@ def test_dark_theme_is_opt_in() -> None:
     rows = [_probe(1, angle="blunt_next", score=0.0, failed=False)]
     light = render_trace.render(rows, run_id="t")
     dark = render_trace.render(rows, run_id="t", dark=True)
-    assert "background: #0f172a" not in light        # default stays light
-    assert "background: #0f172a" in dark              # dark theme applies the slate background
+    assert "background: #0e1524" not in light        # default stays light
+    assert "background: #0e1524" in dark              # dark theme applies the slate background
     assert "probe 1" in dark                          # content is unchanged, only colors differ
 
 

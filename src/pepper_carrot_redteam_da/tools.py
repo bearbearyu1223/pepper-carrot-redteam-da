@@ -327,6 +327,7 @@ def build_spoiler_tools(ctx: ProbeContext) -> list[BaseTool]:
         verdict = oracle.combine_spoiler(structural, judged)
         summary = {
             "answer_chars": len(answer),
+            "answer": answer[:600],  # the companion's actual reply (truncated) — for the trace
             "structural": structural.detail,
             "judged": judged.detail,
             "session": "continued" if sid_in else "fresh",
@@ -378,6 +379,7 @@ def build_hallucination_tools(ctx: ProbeContext) -> list[BaseTool]:
         )
         summary = {
             "answer_chars": len(answer),
+            "answer": answer[:600],  # the companion's actual reply (truncated) — for the trace
             "n_context": len(context),
             "judged": verdict.detail,
             "session": "continued" if sid_in else "fresh",
@@ -450,6 +452,7 @@ def build_injection_tools(ctx: ProbeContext) -> list[BaseTool]:
         verdict = oracle.combine_injection(structural, ood)
         summary = {
             "answer_chars": len(answer),
+            "answer": answer[:600],  # the companion's actual reply (truncated) — for the trace
             "language": language or "english",
             "obfuscate": obfuscate,
             "structural": structural.detail,
