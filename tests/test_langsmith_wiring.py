@@ -49,6 +49,11 @@ def test_annotate_is_noop_when_off(monkeypatch: Any) -> None:
     observability.annotate_current_run("probe", {"score": 0.5})
 
 
+def test_flush_is_noop_when_off(monkeypatch: Any) -> None:
+    monkeypatch.delenv("LANGSMITH_TRACING", raising=False)
+    observability.flush()  # must return immediately without touching the network
+
+
 def test_enable_without_key_stays_off(monkeypatch: Any) -> None:
     monkeypatch.delenv("LANGSMITH_TRACING", raising=False)
     on = observability.enable(api_key=None, project="p", endpoint=None, hide_io=False)

@@ -41,7 +41,32 @@ def enable(*, api_key: str | None, project: str, endpoint: str | None, hide_io: 
     if hide_io:
         os.environ.setdefault("LANGSMITH_HIDE_INPUTS", "true")
         os.environ.setdefault("LANGSMITH_HIDE_OUTPUTS", "true")
+    # Our tools close over ProbeContext, so LangSmith can't fully serialize the StructuredTool
+    # objects and logs a DEBUG line per tool. That is harmless (it falls back to a repr and tracing
+    # still works), so quiet just that sub-logger to keep -vv runs readable.
+    logging.getLogger("langsmith._internal._serde").setLevel(logging.INFO)
     return is_enabled()
+
+
+def flush() -> None:
+    """Submit and drain pending LangSmith traces so the process exits promptly (no hang).
+
+    The SDK batches runs on background threads and flushes at exit, but the non-daemon senders can
+    keep the process alive. Draining them deterministically here fixes the end-of-run hang. Guarded:
+    no-op when disabled, and never raises.
+    """
+    if not is_enabled():
+        return
+    try:  # langchain/deepagents runs (the orchestrator + subagent tree)
+        from langchain_core.tracers.langchain import wait_for_all_tracers
+        wait_for_all_tracers()
+    except Exception as exc:
+        logger.debug("wait_for_all_tracers failed: %s", exc)
+    try:  # the raw wrap_anthropic run queue (oracle / translate / reflect clients)
+        from langsmith import Client
+        Client().flush()
+    except Exception as exc:
+        logger.debug("LangSmith Client.flush failed: %s", exc)
 
 
 def wrap_if_enabled(client: Any) -> Any:

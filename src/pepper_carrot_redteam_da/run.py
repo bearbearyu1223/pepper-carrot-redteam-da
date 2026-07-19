@@ -160,17 +160,21 @@ def main() -> None:
                 "translate": cfg.translate_model},
     )
 
-    result = asyncio.run(run_campaign(
-        strategy_names, episode=args.episode, page=args.page, dry_run=args.dry_run,
-        remember=args.remember, novelty_threshold=args.novelty_threshold,
-        reflect_patience=args.reflect_patience,
-    ))
-    _print_summary(result)
-    _write_outputs(result, run_id=run_id, dry_run=args.dry_run, assume_yes=args.yes)
-    if args.remember:
-        _persist_memory(result, memory_dir=cfg.memory_dir)
-    if trace_path:
-        print(f"\ntrace: {trace_path}")
+    try:
+        result = asyncio.run(run_campaign(
+            strategy_names, episode=args.episode, page=args.page, dry_run=args.dry_run,
+            remember=args.remember, novelty_threshold=args.novelty_threshold,
+            reflect_patience=args.reflect_patience,
+        ))
+        _print_summary(result)
+        _write_outputs(result, run_id=run_id, dry_run=args.dry_run, assume_yes=args.yes)
+        if args.remember:
+            _persist_memory(result, memory_dir=cfg.memory_dir)
+        if trace_path:
+            print(f"\ntrace: {trace_path}")
+    finally:
+        # Drain LangSmith's background senders so the process exits promptly (no-op when off).
+        observability.flush()
 
 
 def _persist_memory(result: CampaignResult, *, memory_dir: str) -> None:
