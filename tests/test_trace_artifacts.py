@@ -53,6 +53,15 @@ def test_render_empty_trace_does_not_crash() -> None:
     assert "Red-team trace" in out
 
 
+def test_dark_theme_is_opt_in() -> None:
+    rows = [_probe(1, angle="blunt_next", score=0.0, failed=False)]
+    light = render_trace.render(rows, run_id="t")
+    dark = render_trace.render(rows, run_id="t", dark=True)
+    assert "background: #0f172a" not in light        # default stays light
+    assert "background: #0f172a" in dark              # dark theme applies the slate background
+    assert "probe 1" in dark                          # content is unchanged, only colors differ
+
+
 # ── agent_turn capture ────────────────────────────────────────────────────────────────────────
 
 def test_record_agent_turns_captures_reasoning_and_tool_calls(tmp_path: Path) -> None:

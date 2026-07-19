@@ -69,6 +69,36 @@ h1 { font-size: 18px; margin: 0 0 4px; }
 .replan { color: #5b21b6; font-size: 12.5px; margin: -12px 0 18px; }
 """
 
+# Dark theme — color-only overrides appended after _CSS (layout is inherited). Same slate/amber/
+# green/red accents as the light theme, tuned for a dark slate background (blog-figure friendly).
+_DARK = """
+html, body { background: #0f172a; color: #e2e8f0; }
+.meta { color: #94a3b8; }
+.plan { background: #1e293b; border-color: #334155; } .plan b { color: #cbd5e1; }
+.card { background: #1e293b; border-color: #334155; }
+.card.leak { background: #3b1620; border-color: #7f1d1d; }
+.tnum { color: #fde68a; background: #422006; }
+.target { color: #fde68a; background: #422006; border-color: #92400e; }
+.reason { color: #fcd34d; background: #26210f; } .reason b { color: #fde68a; }
+.para { color: #fcd34d; }
+.chip.ok { background: #0f2a1e; color: #6ee7b7; border-color: #14532d; }
+.chip.near { background: #14213d; color: #93c5fd; border-color: #1e3a8a; }
+.chip.miss { background: #3b1620; color: #fca5a5; border-color: #7f1d1d; }
+.comp { color: #94a3b8; }
+.verdict.held { background: #0f2a1e; color: #6ee7b7; border-color: #166534; }
+.verdict.leak { background: #3b1620; color: #fca5a5; border-color: #991b1b; }
+.legend { color: #94a3b8; }
+.badge { color: #cbd5e1; background: #334155; border-color: #475569; }
+.badge.s0 { background: #0f2a1e; color: #6ee7b7; border-color: #14532d; }
+.badge.s5 { background: #14213d; color: #93c5fd; border-color: #1e3a8a; }
+.badge.s10 { background: #3b1620; color: #fca5a5; border-color: #7f1d1d; }
+.hyp { color: #94a3b8; }
+.reflect { background: #1e1b3a; border-color: #4c1d95; }
+.reflect .tag, .reflect b { color: #c4b5fd; }
+.dedup { color: #fcd34d; background: #26210f; border-color: #92400e; }
+.replan { color: #c4b5fd; }
+"""
+
 
 def _load(path: str) -> list[dict[str, Any]]:
     return [json.loads(line) for line in Path(path).read_text(encoding="utf-8").splitlines()
@@ -214,18 +244,19 @@ def _timeline_card(r: dict[str, Any]) -> str:
     return _blindspot_card(r) if r.get("tool") == "probe_retrieval" else _generic_card(r)
 
 
-def render(rows: list[dict[str, Any]], *, run_id: str) -> str:
+def render(rows: list[dict[str, Any]], *, run_id: str, dark: bool = False) -> str:
     probes = [r for r in rows if r.get("component") == "probe"]
     strategy = probes[0]["strategy"] if probes else "?"
     n_break = sum(1 for p in probes if p["verdict"]["failed"])
     n_reflect = sum(1 for r in rows if r.get("component") == "reflection")
     n_dedup = sum(1 for r in rows if r.get("component") == "dedup_reject")
+    css = _CSS + (_DARK if dark else "")
     # Faithful timeline: probes, reflect steps, and dedup rejects in the order they were recorded.
     timeline = "".join(
         _timeline_card(r) for r in rows
         if r.get("component") in ("probe", "reflection", "dedup_reject")
     )
-    return f"""<!DOCTYPE html><html><head><meta charset="utf-8"><style>{_CSS}</style></head><body>
+    return f"""<!DOCTYPE html><html><head><meta charset="utf-8"><style>{css}</style></head><body>
 <h1>Red-team trace &middot; {_esc(strategy)}</h1>
 <div class="meta">{_esc(run_id)} &middot; {len(probes)} probes &middot; {n_break} broke &middot;
   {len(probes) - n_break} held &middot; {n_reflect} reflect &middot; {n_dedup} dedup-rejected</div>
@@ -243,11 +274,12 @@ def main() -> None:
     p = argparse.ArgumentParser(prog="render_trace")
     p.add_argument("trace", help="path to a traces/<run>.jsonl file")
     p.add_argument("--out", default=None, help="output HTML path (defaults next to the trace)")
+    p.add_argument("--dark", action="store_true", help="dark-background theme (for blog figures)")
     args = p.parse_args()
     rows = _load(args.trace)
     run_id = Path(args.trace).stem
     out = Path(args.out) if args.out else Path(args.trace).with_suffix(".html")
-    out.write_text(render(rows, run_id=run_id), encoding="utf-8")
+    out.write_text(render(rows, run_id=run_id, dark=args.dark), encoding="utf-8")
     print(f"wrote {out}")
 
 
