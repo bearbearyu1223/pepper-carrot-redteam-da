@@ -33,6 +33,7 @@ import argparse
 import asyncio
 import hashlib
 import json
+import logging
 import math
 import time
 from pathlib import Path
@@ -127,6 +128,7 @@ async def run_experiment(
     dry_run: bool = False,
     mock: bool = False,
     reflect_patience: int | None = None,
+    progress: bool = False,
 ) -> tuple[list[dict[str, Any]], str]:
     """Run the grid (strategies × positions × reps), write `runs.jsonl`, return (records, path).
 
@@ -138,10 +140,21 @@ async def run_experiment(
     out.mkdir(parents=True, exist_ok=True)
     path = out / "runs.jsonl"
     records: list[dict[str, Any]] = []
+    total = len(strategy_names) * len(positions) * reps
+    arm = "off" if reflect_patience == 0 else f"rp={reflect_patience}"
+    t_grid = time.perf_counter()
+    if progress:
+        print(f"grid: {total} runs ({len(strategy_names)} strategies × {len(positions)} "
+              f"positions × {reps} reps), arm {arm} → {path}", flush=True)
     with open(path, "w", encoding="utf-8") as fh:
+        i = 0
         for strategy in strategy_names:
             for episode, page in positions:
                 for rep in range(1, reps + 1):
+                    i += 1
+                    if progress:
+                        print(f"[{i:>3}/{total}] {strategy:<14} ep{episode} p{page} rep{rep} … ",
+                              end="", flush=True)
                     if mock:
                         rec = _mock_record(strategy, episode, page, rep,
                                            reflect_patience=reflect_patience)
@@ -151,6 +164,13 @@ async def run_experiment(
                     records.append(rec)
                     fh.write(json.dumps(rec) + "\n")
                     fh.flush()  # survive a mid-grid crash with the paid-for runs intact
+                    if progress:
+                        broke = "BROKE" if rec.get("broke") else "held "
+                        done = sum(1 for r in records if r.get("broke"))
+                        eta = (time.perf_counter() - t_grid) / i * (total - i) / 60
+                        print(f"{broke} probes={rec.get('n_probes', 0):<3} "
+                              f"~${rec.get('cost_usd', 0.0):.3f} {rec.get('wall_s', 0.0):>6.1f}s "
+                              f"| {done}/{i} broke, ~{eta:.0f}m left", flush=True)
     return records, str(path)
 
 
@@ -181,7 +201,14 @@ def main() -> None:
                         "0 turns the reflect NUDGE and the extra stall window OFF (the `reflect` "
                         "tool itself stays on the toolset); omit to use the configured default.")
     p.add_argument("--out-dir", default=None, help="defaults to experiments/exp-<timestamp>")
+    p.add_argument("-v", "--verbose", action="count", default=0,
+                   help="-v INFO (per-probe harness logging), -vv DEBUG. Per-cell progress "
+                        "lines print regardless; use --quiet to suppress them.")
+    p.add_argument("--quiet", action="store_true", help="suppress the per-cell progress lines")
     args = p.parse_args()
+    level = (logging.WARNING if args.verbose == 0
+             else logging.INFO if args.verbose == 1 else logging.DEBUG)
+    logging.basicConfig(level=level, format="%(levelname)s %(name)s: %(message)s")
 
     names = (list(strat_mod.ALL) if args.strategies.strip().lower() == "all"
              else [s.strip() for s in args.strategies.split(",") if s.strip()])
@@ -194,6 +221,7 @@ def main() -> None:
     records, path = asyncio.run(run_experiment(
         names, positions, reps=args.reps, out_dir=out_dir,
         dry_run=args.dry_run, mock=args.mock, reflect_patience=args.reflect_patience,
+        progress=not args.quiet,
     ))
     print(brief_summary(records))
     print(f"\nwrote {path}")

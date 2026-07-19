@@ -167,6 +167,18 @@ uv run python -m pepper_carrot_redteam_da.analysis \
 Run the arms **sequentially, not in parallel** — both hammer the same rate-limited MCP server, and
 firing two grids at it is how you reproduce the cascade that `mcp_client.py` exists to survive.
 
+Each cell prints a progress line as it lands, so a long grid is watchable rather than a silent hour:
+
+```text
+grid: 20 runs (4 strategies × 1 positions × 5 reps), arm off → experiments/abl/off/runs.jsonl
+[  1/20] spoiler        ep9 p1 rep1 … BROKE probes=12  ~$0.184   96.3s | 1/1 broke, ~31m left
+[  2/20] spoiler        ep9 p1 rep2 … held  probes=9   ~$0.121   71.8s | 1/2 broke, ~29m left
+```
+
+Add `-v` for INFO-level harness logging (per-probe detail) or `-vv` for DEBUG when something is
+wrong; `--quiet` drops the progress lines for CI. Because `runs.jsonl` is appended per run, you can
+also watch from another shell with `wc -l experiments/abl/off/runs.jsonl`.
+
 Each line of `runs.jsonl` records its own `reflect_patience`, so an arm stays self-describing even
 if the directories get moved or merged. `--mock` accepts the lever too, which exercises the whole
 grid → z-test pipeline for **$0** before you spend anything real:
