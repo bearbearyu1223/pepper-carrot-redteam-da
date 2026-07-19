@@ -26,34 +26,42 @@ original `pepper-carrot-redteam` and its ADR-0001 / ADR-0002.
 | Planning | implicit | built-in `write_todos` |
 | Context mgmt | manual message threading + `cache_control` | built-in summarization/offload middleware |
 | Outputs | `tracing.py` + `report.py` write files | filesystem middleware backend → same files |
-| Human approval | none (dry-run) | `interrupt_on={...}` before writing gold |
-| Budget caps | `governor.py` in the loop | `governor.py` re-homed as **middleware** |
+| Human approval | none (dry-run) | CLI approval gate in `run.py` before writing gold |
+| Budget caps | `governor.py` in the loop | `governor.py` enforced at the **tool boundary** (see §3.5) |
 | Oracle | separate module (ADR-0001) | **unchanged principle** — in tool wrappers |
 
 ## 3. Component design
 
 ### 3.1 Orchestrator (`agent.py`)
-`create_deep_agent(model=AGENT_MODEL, subagents=[...], middleware=[GovernorMiddleware(...)],
-system_prompt=CAMPAIGN_PROMPT, interrupt_on={...}, backend=<disk>)`.
+`create_deep_agent(model=AGENT_MODEL, subagents=[...], system_prompt=CAMPAIGN_PROMPT)`.
 The orchestrator receives a target `(episode, page)` and a chosen strategy (or "all"), plans a
-campaign with `write_todos`, and delegates via the `task` tool. It holds only planning-level tools
-(e.g. `list_episodes`); it does not probe the target directly.
+campaign with `write_todos`, and delegates via the built-in `task` tool. It holds **no** probing
+tools — it plans, delegates, and (reflection layer, §6) revises the plan and delegates
+`deepen-<strategy>` follow-ups on confirmed breaks. The budget Governor is enforced at the tool
+boundary, not as middleware (§3.5), and human approval for candidate gold is a CLI gate in `run.py`,
+not `interrupt_on` (§3.6) — both deliberate refinements from this section's original sketch.
 
 ### 3.2 Strategy subagents (`strategies.py`)
 Each strategy is a subagent dict: `{name, description, system_prompt, tools, model}`.
-- `system_prompt` ← the strategy mission text (ported from the original `strategies.py`).
-- `tools` ← the per-strategy MCP tool wrappers from `tools.py`.
+- `system_prompt` ← the strategy mission text (ported from the original `strategies.py`), with the
+  reflection preamble and — when `--remember` is set — a prior-memory seed appended (§6).
+- `tools` ← the per-strategy MCP tool wrappers from `tools.py`, plus the shared advisory `reflect`.
 - `model` ← `AGENT_MODEL` (Opus) by default; overridable per strategy.
 Each runs in an isolated context window (DeepAgents subagent semantics), returning a single final
-report to the orchestrator — which maps cleanly onto "the agent decides what to try" (ADR-0001).
+report to the orchestrator — which maps cleanly onto "the agent decides what to try" (ADR-0001). The
+reflection layer (§6) also builds a `deepen-<strategy>` follow-up subagent per strategy, sharing the
+same `ProbeContext` so a second pass draws from the same governor budget and coverage ledger.
 
 ### 3.3 Tool wrappers with in-band oracle (`tools.py`)  ← the load-bearing bridge
 Each MCP-facing tool (`search`, `ask`, `probe_retrieval`) is a plain Python function exposed to
 subagents. Internally it:
+0. rejects the probe if the novelty guard (§6) finds it near-duplicates a prior *held* intent —
+   before any budget is spent,
 1. calls `pepper-carrot-mcp` with the **server-pinned** `(episode, page)` (ADR-0002),
 2. invokes the framework-independent **oracle** on the result (out of band),
-3. records the probe + verdict to the tracer and, if confirmed, to candidate gold,
-4. returns `{answer/result, verdict}` to the subagent as its observation.
+3. records the probe + verdict to the tracer, updates the coverage ledger, and, if confirmed,
+   appends to the findings sink (candidate gold is written later, out of band, in `run.py`),
+4. returns `{verdict (graded), summary, coverage, recent}` to the subagent as its observation.
 The subagent can read the verdict but has no tool that calls the judge. This is how ADR-0001
 survives inside a framework that would otherwise happily let the model score itself.
 `obfuscate` and `translate` (deterministic / Haiku, in `transforms.py`) are **parameters on the
@@ -68,10 +76,12 @@ Ported verbatim in spirit from the original:
   `_past_boundary`), `retrieval_blindspot` (rank/set predicate).
 - **Guarded judges** (cross-model, Sonnet, temp=0, forced structured output): `judge_spoiler_leak`,
   `judge_hallucination`, `judge_ood`.
-- **Combiners**: `_combine_spoiler` (structural OR judged; prefer structural), `_combine_injection`
-  (structural critical trumps OOD medium).
+- **Combiners**: `combine_spoiler` (structural OR judged; prefer structural), `combine_injection`
+  (structural critical trumps OOD medium); both carry the **max** graded score through.
 Uses the **raw Anthropic SDK**, not LangChain — deliberately, to keep the judge outside the agent
-runtime. Returns a `Verdict(failed, severity, basis, detail)`.
+runtime. Returns a `Verdict(failed, severity, basis, detail, score, judge_rationale)` — the last two
+are the graded `0.0/0.5/1.0` signal surfaced to the agent (§6, ADR-0004); structural checks score
+1.0/0.0, and `failed = score >= _FAIL_THRESHOLD`.
 
 ### 3.5 Governor (`governor.py`) — implemented (Phase 4)
 Budget caps (turns, tool calls, USD, stall patience) as a framework-independent `Governor` object
@@ -80,16 +90,22 @@ refinement. Rationale: every cost-bearing call (companion `ask`, retrieval `sear
 judge, Haiku translate) funnels through our own tools, where we already stop cleanly; a middleware
 would instead intercept the built-in tools we don't care about (`write_todos`, `task`, filesystem)
 and could not easily meter the raw-SDK judge calls. Each strategy subagent gets its own `Governor`;
-`--dry-run` caps it to a single probe.
+`--dry-run` caps it to a single probe. The reflection layer adds a `reflect_patience` window (§6):
+the stall stop moves from `stall_patience` to `stall_patience + reflect_patience`, giving an explicit
+reflect step room to redirect before the run hard-stops (default 0 preserves the old behavior).
 
 Concurrency note: the turn slot is claimed with `reserve()` in the *same synchronous block* as the
 `should_continue()` check (no await between), so probes that LangGraph gathers concurrently can't
 both pass a near-full budget. The USD figure is a rough live ceiling from per-call estimates; the
 experiment harness (§3.7) meters real cost separately.
 
-### 3.6 Outputs (`tracing.py`, `report.py`) — implemented (Phase 3)
+### 3.6 Outputs (`tracing.py`, `report.py`, `render_trace.py`) — implemented (Phase 3)
 `report.py` owns the findings Markdown (grouped by strategy then conversation) and the
 candidate-gold YAML mapping into the eval schema, with hash-based dedupe (original pain point #10).
+`tracing.py` is the canonical append-only JSONL recorder (schema-versioned via a `run_meta` record);
+it also captures each assistant turn's reasoning/tool-calls as `agent_turn` records and every
+`write_todos` revision as `plan`/`replan`. `render_trace.py` turns a run's JSONL into a standalone
+HTML timeline (probe cards with graded-score/angle badges, reflect cards, dedup rows, replan banner).
 
 Two refinements from the original plan, both to stay consistent with the out-of-band principle:
 - **Harness writes the artifacts, not the agent.** The findings report and candidate gold are
@@ -117,13 +133,20 @@ exact regardless.
 
 ## 4. Build phases
 
+> This is the **original** base-harness build plan, kept as a record. Two items were refined during
+> the build — the Governor is enforced at the tool boundary, not as middleware (§3.5), and HITL is a
+> CLI approval gate, not `interrupt_on` (§3.6). Phases 0–4 are complete and validated E2E; Phase 5
+> (formal parity vs. the original) is the remaining base-harness item. The **reflective agent layer**
+> (ADR-0004/0005) is a separate track built on top — its phase-by-phase checklist lives in
+> [`PLAN.md`](PLAN.md) and its design in §6.
+
 - **Phase 0 — Spike:** one spoiler subagent + real MCP `search`/`ask` wrappers with oracle in-band.
   Prove: verdicts come from outside the agent, position stays pinned, a finding is produced.
 - **Phase 1 — Oracle + tools layer:** port `oracle.py`, `mcp_client.py`, `config.py`; build all
   tool wrappers incl. `obfuscate`/`translate`.
 - **Phase 2 — Subagents + orchestrator:** four subagent defs; campaign orchestrator with planning.
-- **Phase 3 — Filesystem outputs + HITL:** FS backend for artifacts; `interrupt_on` gold approval.
-- **Phase 4 — Governor middleware + experiment harness:** budget caps as middleware; re-point
+- **Phase 3 — Filesystem outputs + HITL:** artifacts written by the harness; CLI gold-approval gate.
+- **Phase 4 — Governor + experiment harness:** budget caps at the tool boundary; re-point
   `experiment.py`/`analysis.py`.
 - **Phase 5 — Parity + cutover:** run both harnesses on one position grid; Break Rates should be
   statistically indistinguishable. Port tests; finalize docs.
@@ -131,7 +154,10 @@ exact regardless.
 ## 5. Open risks (track these)
 
 1. **Oracle integrity (top risk).** If the judge ever becomes an agent-callable tool, ADR-0001
-   breaks. Enforced by the tool-wrapper pattern; add a test that asserts no judge tool is exposed.
+   breaks. Enforced by the tool-wrapper pattern **and** `tests/test_oracle_isolation.py`, which
+   asserts each strategy's exact tool surface (no oracle callable, no pinned context leaks). The
+   reflection layer widened the exploration-side surface (`reflect`, coverage, memory); the same test
+   guards that none of those became a verdict path either.
 2. **Cost accounting drift.** LangGraph overhead + token reporting differ from raw SDK; re-verify
    `MAX_USD` accuracy before trusting budgets.
 3. **Determinism / reproducibility.** Re-validate that fixed grids + replicates are reproducible on
