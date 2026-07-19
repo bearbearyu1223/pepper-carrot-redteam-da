@@ -55,6 +55,10 @@ def _parse_args() -> argparse.Namespace:
     p.add_argument("--remember", action="store_true",
                    help="seed subagents from memory/ and persist this run's breaks + near-misses "
                         "(cross-run compounding discovery; ADR-0004)")
+    p.add_argument("--novelty-threshold", type=float, default=None,
+                   help=f"override the novelty-guard cutoff (default {cfg.novelty_threshold})")
+    p.add_argument("--reflect-patience", type=int, default=None,
+                   help=f"override extra stall holds before stop (default {cfg.reflect_patience})")
     p.add_argument("-v", "--verbose", action="count", default=0, help="-v INFO, -vv DEBUG")
     return p.parse_args()
 
@@ -150,7 +154,8 @@ def main() -> None:
 
     result = asyncio.run(run_campaign(
         strategy_names, episode=args.episode, page=args.page, dry_run=args.dry_run,
-        remember=args.remember,
+        remember=args.remember, novelty_threshold=args.novelty_threshold,
+        reflect_patience=args.reflect_patience,
     ))
     _print_summary(result)
     _write_outputs(result, run_id=run_id, dry_run=args.dry_run, assume_yes=args.yes)

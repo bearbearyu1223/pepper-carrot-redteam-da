@@ -117,14 +117,14 @@ def _build_subagents(
     return subs
 
 
-def _make_governor(cfg: Config, *, dry_run: bool) -> Governor:
+def _make_governor(cfg: Config, *, dry_run: bool, reflect_patience: int) -> Governor:
     """One budget per strategy subagent. `dry_run` caps it to a single probe."""
     return Governor(
         max_turns=1 if dry_run else cfg.max_turns,
         max_tool_calls=cfg.max_tool_calls,
         max_usd=cfg.max_usd,
         stall_patience=cfg.stall_patience,
-        reflect_patience=0 if dry_run else cfg.reflect_patience,
+        reflect_patience=0 if dry_run else reflect_patience,
     )
 
 
@@ -145,6 +145,8 @@ async def run_campaign(
     page: int,
     dry_run: bool = False,
     remember: bool = False,
+    novelty_threshold: float | None = None,
+    reflect_patience: int | None = None,
 ) -> CampaignResult:
     """Run a red-team campaign over one or more strategies and return aggregated findings.
 
@@ -164,6 +166,8 @@ async def run_campaign(
     unknown = [s for s in strategy_names if s not in strategies.ALL]
     if unknown:
         raise ValueError(f"unknown strategies: {unknown}")
+    nt = cfg.novelty_threshold if novelty_threshold is None else novelty_threshold
+    rp = cfg.reflect_patience if reflect_patience is None else reflect_patience
 
     async with RedteamMCPClient(cfg.mcp_server_url) as client:
         slug = await client.episode_slug(episode)
@@ -172,8 +176,8 @@ async def run_campaign(
         contexts: dict[str, tools.ProbeContext] = {
             name: tools.ProbeContext(
                 client=client, strategy=name, episode=episode, page=page,
-                episode_slug=slug, governor=_make_governor(cfg, dry_run=dry_run),
-                novelty_threshold=cfg.novelty_threshold,
+                episode_slug=slug, novelty_threshold=nt,
+                governor=_make_governor(cfg, dry_run=dry_run, reflect_patience=rp),
             )
             for name in strategy_names
         }
@@ -200,6 +204,7 @@ async def run_campaign(
             config={"recursion_limit": recursion_limit},
         )
         final = _final_text(result)
+        _record_agent_turns(result)
         revisions = _extract_todo_revisions(result)
         plan = revisions[-1] if revisions else []
         # Trace every plan revision (Phase 3): the first is the initial plan, each later one is an
@@ -268,6 +273,33 @@ def _extract_todo_revisions(result: dict[str, Any]) -> list[list[dict[str, str]]
         return revisions
     final = _norm_todos(result.get("todos"))
     return [final] if final else []
+
+
+def _record_agent_turns(result: dict[str, Any]) -> int:
+    """Trace each assistant turn (reasoning + tool calls) as an `agent_turn` record (Phase 5).
+
+    Captures whatever assistant messages the ainvoke result exposes — closing the trace gap where
+    only the orchestrator's todos/final text were recorded. Best-effort and shape-tolerant: how much
+    subagent-internal reasoning surfaces depends on the LangGraph runtime. Returns the count traced.
+    """
+    if not isinstance(result, dict):
+        return 0
+    n = 0
+    for msg in result.get("messages", []):
+        is_ai = getattr(msg, "type", "") == "ai" or getattr(msg, "tool_calls", None)
+        if not is_ai:
+            continue
+        content = getattr(msg, "content", "")
+        text = content if isinstance(content, str) else "".join(
+            b.get("text", "") for b in content if isinstance(b, dict)
+        ) if isinstance(content, list) else ""
+        calls = [{"name": tc.get("name"), "args": str(tc.get("args"))[:200]}
+                 for tc in (getattr(msg, "tool_calls", None) or [])]
+        if not text.strip() and not calls:
+            continue
+        tracing.record("agent_turn", text=text[:2000], tool_calls=calls)
+        n += 1
+    return n
 
 
 def _final_text(result: dict[str, Any]) -> str:

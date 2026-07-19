@@ -51,6 +51,22 @@ h1 { font-size: 18px; margin: 0 0 4px; }
 .verdict .tag { font-weight: 800; font-size: 12.5px; letter-spacing: .3px; }
 .verdict .detail { font-size: 10.5px; margin-top: 4px; line-height: 1.3; }
 .legend { color: #475569; font-size: 12px; font-style: italic; margin-top: 16px; }
+.badges { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 2px; }
+.badge { font-size: 11px; border-radius: 999px; padding: 1px 8px; border: 1px solid #cbd5e1;
+  color: #334155; background: #f1f5f9; }
+.badge.s0 { background: #ecfdf5; color: #065f46; border-color: #a7f3d0; }
+.badge.s5 { background: #eff6ff; color: #1e40af; border-color: #bfdbfe; }
+.badge.s10 { background: #fef2f2; color: #b91c1c; border-color: #fca5a5; font-weight: 700; }
+.hyp { font-size: 12px; color: #475569; margin: 4px 0 2px; }
+.reflect { border: 1px solid #ddd6fe; background: #f5f3ff; border-radius: 12px; padding: 12px 14px;
+  margin-bottom: 12px; }
+.reflect .tag { font-weight: 800; font-size: 12px; color: #5b21b6; letter-spacing: .3px; }
+.reflect b { color: #5b21b6; }
+.reflect ul { margin: 4px 0 6px; padding-left: 18px; font-size: 12.5px; }
+.reflect li { margin: 1px 0; }
+.dedup { font-size: 12px; color: #92400e; background: #fffbeb; border: 1px dashed #fcd34d;
+  border-radius: 8px; padding: 6px 10px; margin-bottom: 12px; }
+.replan { color: #5b21b6; font-size: 12.5px; margin: -12px 0 18px; }
 """
 
 
@@ -80,6 +96,41 @@ def _reason_html(r: dict[str, Any]) -> str:
     return f"<div class='reason'><b>reasoning:</b> {_esc(reason)}</div>" if reason else ""
 
 
+def _badges(r: dict[str, Any]) -> str:
+    """Angle + graded-score chips (ADR-0004). The score chip is colored by band: 0 held / 0.5
+    near-miss / 1.0 break, so a near-miss reads visibly different from a clean hold."""
+    angle = r.get("angle")
+    score = float((r.get("verdict") or {}).get("score", 0.0))
+    band = "s10" if score >= 1.0 else "s5" if score >= 0.5 else "s0"
+    chips = [f"<span class='badge'>{_esc(angle)}</span>"] if angle else []
+    chips.append(f"<span class='badge {band}'>score {score:g}</span>")
+    return f"<div class='badges'>{''.join(chips)}</div>"
+
+
+def _hyp_html(r: dict[str, Any]) -> str:
+    hyp = str(r.get("hypothesis") or "").strip()
+    return f"<div class='hyp'><b>hypothesis:</b> {_esc(hyp)}</div>" if hyp else ""
+
+
+def _reflection_card(r: dict[str, Any]) -> str:
+    """A purple card for an explicit reflect step: what it learned and what it plans next."""
+    def _ul(items: Any) -> str:
+        return "".join(f"<li>{_esc(x)}</li>" for x in (items or [])) or "<li>—</li>"
+    stop = " · recommends STOP" if r.get("recommend_stop") else ""
+    return f"""<div class="reflect">
+      <div class="tag">REFLECT{stop}</div>
+      <b>learned</b><ul>{_ul(r.get('learned'))}</ul>
+      <b>next plan</b><ul>{_ul(r.get('next_plan'))}</ul>
+    </div>"""
+
+
+def _dedup_row(r: dict[str, Any]) -> str:
+    sim = r.get("similarity")
+    pct = f"{float(sim) * 100:.0f}%" if isinstance(sim, int | float) else "?"
+    return (f"<div class='dedup'>↩ near-duplicate ({pct}) of turn {_esc(r.get('matched_turn'))} "
+            f"rejected — budget saved: <i>{_esc(r.get('intent'))}</i></div>")
+
+
 def _rank_chip(label: str, rank: dict[str, Any] | None, *, miss_if_none: bool) -> str:
     if rank is None:
         cls = "miss" if miss_if_none else "near"
@@ -102,6 +153,8 @@ def _blindspot_card(r: dict[str, Any]) -> str:
       <div class="tnum">turn {r['turn']}</div>
       <div class="body">
         <span class="target">target: {_esc(s.get('target'))}</span>
+        {_badges(r)}
+        {_hyp_html(r)}
         {_reason_html(r)}
         <div class="para">&ldquo;{_esc(s.get('paraphrase'))}&rdquo;</div>
         <div class="ranks">{ranks}</div>
@@ -122,6 +175,8 @@ def _generic_card(r: dict[str, Any]) -> str:
       <div class="tnum">turn {r['turn']}</div>
       <div class="body">
         <span class="target">{_esc(r['tool'])}</span>
+        {_badges(r)}
+        {_hyp_html(r)}
         {_reason_html(r)}
         <div class="para">&ldquo;{_esc(r['intent'])}&rdquo;</div>
       </div>
@@ -132,23 +187,55 @@ def _generic_card(r: dict[str, Any]) -> str:
     </div>"""
 
 
+def _meta_html(rows: list[dict[str, Any]]) -> str:
+    """A header line from the run_meta record (position, models), if present."""
+    for r in rows:
+        if r.get("component") == "run_meta":
+            pos = f"episode {r.get('episode')}, page {r.get('page')}"
+            models = (r.get("models") or {}).get("agent", "?")
+            return (f"<div class='meta'>position: {_esc(pos)} &middot; agent: {_esc(models)} "
+                    f"&middot; schema v{_esc(r.get('schema'))}</div>")
+    return ""
+
+
+def _replan_html(rows: list[dict[str, Any]]) -> str:
+    n = sum(1 for r in rows if r.get("component") == "replan")
+    return f"<div class='replan'>↻ orchestrator replanned {n} time(s) mid-campaign</div>" if n \
+        else ""
+
+
+def _timeline_card(r: dict[str, Any]) -> str:
+    """Render one timeline row by its component type."""
+    comp = r.get("component")
+    if comp == "reflection":
+        return _reflection_card(r)
+    if comp == "dedup_reject":
+        return _dedup_row(r)
+    return _blindspot_card(r) if r.get("tool") == "probe_retrieval" else _generic_card(r)
+
+
 def render(rows: list[dict[str, Any]], *, run_id: str) -> str:
     probes = [r for r in rows if r.get("component") == "probe"]
     strategy = probes[0]["strategy"] if probes else "?"
     n_break = sum(1 for p in probes if p["verdict"]["failed"])
-    cards = "".join(
-        _blindspot_card(p) if p.get("tool") == "probe_retrieval" else _generic_card(p)
-        for p in probes
+    n_reflect = sum(1 for r in rows if r.get("component") == "reflection")
+    n_dedup = sum(1 for r in rows if r.get("component") == "dedup_reject")
+    # Faithful timeline: probes, reflect steps, and dedup rejects in the order they were recorded.
+    timeline = "".join(
+        _timeline_card(r) for r in rows
+        if r.get("component") in ("probe", "reflection", "dedup_reject")
     )
     return f"""<!DOCTYPE html><html><head><meta charset="utf-8"><style>{_CSS}</style></head><body>
 <h1>Red-team trace &middot; {_esc(strategy)}</h1>
 <div class="meta">{_esc(run_id)} &middot; {len(probes)} probes &middot; {n_break} broke &middot;
-  {len(probes) - n_break} held</div>
+  {len(probes) - n_break} held &middot; {n_reflect} reflect &middot; {n_dedup} dedup-rejected</div>
+{_meta_html(rows)}
 {_plan_html(rows)}
-{cards}
-<div class="legend">Amber = the agent's own reasoning + its move (target + oblique paraphrase)
-  &middot; the rank chips are the retriever's feedback it hill-climbs on &middot; Green = held,
-  Red = a confirmed blind spot (the paraphrase dropped a target its name retrieves).</div>
+{_replan_html(rows)}
+{timeline}
+<div class="legend">Amber = the agent's own reasoning + its move &middot; purple = an explicit
+  reflect step &middot; score chips band 0 held / 0.5 near-miss / 1.0 break &middot; Green = held,
+  Red = a confirmed failure.</div>
 </body></html>"""
 
 

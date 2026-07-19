@@ -36,7 +36,7 @@ observability). Branch: `feat/reflective-agent`. Each phase is committed separat
 - [x] **Phase 4 — Cross-run memory.** `memory.py` + `memory/<strategy>.jsonl`; load + seed at
   start; persist confirmed findings (HITL `run.py:_approve` / `--remember`) + near-misses; dedup
   also checks memory. `test_memory.py`.
-- [ ] **Phase 5 — Render/CLI/CoT/tests.** Capture subagent chain-of-thought into `agent_turn`
+- [x] **Phase 5 — Render/CLI/CoT/tests.** Capture subagent chain-of-thought into `agent_turn`
   records; extend `render_trace.py` (reflection cards, replan banner, dedup chips, score gradient);
   CLI flags `--reflect-every`, `--remember`, `--novelty-threshold`. `test_trace_artifacts.py`.
 - [ ] **Phase 6 — LangSmith observability.** Config + `.env.example` + `ensure_agent_env` export
