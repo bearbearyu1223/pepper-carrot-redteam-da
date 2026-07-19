@@ -16,7 +16,7 @@ import logging
 import os
 import time
 
-from . import memory, report, strategies, tracing
+from . import memory, observability, report, strategies, tracing
 from .agent import CampaignResult, run_campaign
 from .config import get_config
 
@@ -50,6 +50,8 @@ def _parse_args() -> argparse.Namespace:
     p.add_argument("--page", type=int, default=cfg.target_page)
     p.add_argument("--dry-run", action="store_true", help="cap each strategy to a single probe")
     p.add_argument("--no-trace", action="store_true", help="disable the JSONL forensic tracer")
+    p.add_argument("--langsmith", action="store_true",
+                   help="also send traces to LangSmith (additive; needs LANGSMITH_API_KEY)")
     p.add_argument("--yes", action="store_true",
                    help="write candidate gold without the interactive approval prompt")
     p.add_argument("--remember", action="store_true",
@@ -139,6 +141,12 @@ def main() -> None:
     tracing.configure(run_id=run_id, path=trace_path, enabled=not args.no_trace)
 
     cfg = get_config()
+    if args.langsmith or cfg.langsmith_tracing:
+        on = observability.enable(
+            api_key=cfg.langsmith_api_key, project=cfg.langsmith_project,
+            endpoint=cfg.langsmith_endpoint, hide_io=cfg.langsmith_hide_io,
+        )
+        print(f"LangSmith tracing: {'on (project ' + cfg.langsmith_project + ')' if on else 'OFF'}")
     tracing.record(
         "run_meta",
         schema=tracing.SCHEMA_VERSION,

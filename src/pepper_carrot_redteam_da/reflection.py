@@ -17,7 +17,7 @@ from typing import Any
 
 import anthropic
 
-from . import tracing
+from . import observability, tracing
 from .config import get_config
 
 logger = logging.getLogger(__name__)
@@ -73,7 +73,8 @@ _reflect_client: Any = None
 def _client() -> Any:
     global _reflect_client
     if _reflect_client is None:
-        _reflect_client = anthropic.Anthropic(api_key=get_config().anthropic_api_key)
+        client = anthropic.Anthropic(api_key=get_config().anthropic_api_key)
+        _reflect_client = observability.wrap_if_enabled(client)
     return _reflect_client
 
 

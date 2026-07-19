@@ -12,6 +12,7 @@ dependencies = [
     "langgraph>=0.2",              # durable runtime deepagents builds on (middleware hook point)
     "langchain>=0.3",              # tool + model plumbing
     "anthropic>=0.39",             # cross-model guarded judges (oracle.py) + translate
+    "langsmith>=0.1",              # optional, flag-gated observability sink (ADR-0005)
     "fastmcp>=2.0",                # client for the deployed pepper-carrot-mcp server
     "pydantic>=2.9",
     "pydantic-settings>=2.5",

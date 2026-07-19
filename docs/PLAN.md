@@ -39,7 +39,7 @@ observability). Branch: `feat/reflective-agent`. Each phase is committed separat
 - [x] **Phase 5 — Render/CLI/CoT/tests.** Capture subagent chain-of-thought into `agent_turn`
   records; extend `render_trace.py` (reflection cards, replan banner, dedup chips, score gradient);
   CLI flags `--reflect-every`, `--remember`, `--novelty-threshold`. `test_trace_artifacts.py`.
-- [ ] **Phase 6 — LangSmith observability.** Config + `.env.example` + `ensure_agent_env` export
+- [x] **Phase 6 — LangSmith observability.** Config + `.env.example` + `ensure_agent_env` export
   `LANGSMITH_*`; `--langsmith` flag; `wrap_anthropic` on oracle/translate clients + `@traceable`
   judges (verify contextvar propagation across `asyncio.to_thread`); `run_name`/`tags`/`metadata`
   on the `ainvoke` config; dual-sink in `tracing.record`; `@traceable` spans on reflect/novelty/

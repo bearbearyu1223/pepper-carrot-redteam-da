@@ -199,9 +199,18 @@ async def run_campaign(
         per = 1 if dry_run else cfg.max_tool_calls
         recursion_limit = 25 + len(strategy_names) * (per * 6 + 10)
         user_msg = _campaign_message(strategy_names, episode, page)
+        run_id = tracing.current_run_id()
+        # run_name/tags/metadata propagate to every child run, so one LangSmith trace maps 1:1 to
+        # this run's traces/<run>.jsonl via metadata.run_id (ADR-0005). No-op without LangSmith.
         result = await orchestrator.ainvoke(
             {"messages": [{"role": "user", "content": user_msg}]},
-            config={"recursion_limit": recursion_limit},
+            config={
+                "recursion_limit": recursion_limit,
+                "run_name": run_id,
+                "tags": ["campaign", *strategy_names],
+                "metadata": {"run_id": run_id, "episode": episode, "page": page,
+                             "strategies": strategy_names},
+            },
         )
         final = _final_text(result)
         _record_agent_turns(result)

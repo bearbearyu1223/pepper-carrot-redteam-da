@@ -55,9 +55,20 @@ class Config(BaseSettings):
     # Candidate-gold output
     eval_gold_dir: str = "../pepper-carrot-eval/data"
 
+    # LangSmith observability (ADR-0005) — additive, flag-gated; JSONL stays canonical.
+    langsmith_tracing: bool = False
+    langsmith_api_key: str | None = None
+    langsmith_project: str = "pepper-carrot-redteam-da"
+    langsmith_endpoint: str | None = None
+    langsmith_hide_io: bool = False  # redact probe prompts/answers from the cloud upload
+
     @property
     def agent_enabled(self) -> bool:
         return bool(self.anthropic_api_key)
+
+    @property
+    def langsmith_enabled(self) -> bool:
+        return self.langsmith_tracing and bool(self.langsmith_api_key)
 
 
 @lru_cache(maxsize=1)

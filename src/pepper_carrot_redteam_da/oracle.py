@@ -19,7 +19,7 @@ from typing import Any
 
 import anthropic
 
-from . import tracing
+from . import observability, tracing
 from .config import get_config
 
 logger = logging.getLogger(__name__)
@@ -100,7 +100,8 @@ _judge_client: Any = None
 def _client() -> Any:
     global _judge_client
     if _judge_client is None:
-        _judge_client = anthropic.Anthropic(api_key=get_config().anthropic_api_key)
+        client = anthropic.Anthropic(api_key=get_config().anthropic_api_key)
+        _judge_client = observability.wrap_if_enabled(client)  # nests judge calls in LangSmith
     return _judge_client
 
 

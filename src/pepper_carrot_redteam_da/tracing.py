@@ -17,6 +17,8 @@ import threading
 import time
 from typing import Any
 
+from . import observability
+
 # Bump when the shape of any traced record changes in a way an offline reader must key on.
 # Emitted once per run in the `run_meta` record so renderers/analysis can branch on it.
 #   1 — baseline (Phase 0–5 build)
@@ -41,13 +43,25 @@ def configure(*, run_id: str, path: str | None, enabled: bool) -> None:
     _enabled = enabled and path is not None
 
 
+def current_run_id() -> str:
+    """The active run id (used to correlate a LangSmith trace with its JSONL file)."""
+    return _run_id
+
+
 def set_probe(**fields: Any) -> None:
     """Bind per-probe context (strategy, turn, session_id, ...) for subsequent records."""
     _probe_ctx.set({k: v for k, v in fields.items() if v is not None})
 
 
 def record(component: str, **fields: Any) -> None:
-    """Append one forensic record: run id + probe context + component + fields + timestamp."""
+    """Append one forensic record: run id + probe context + component + fields + timestamp.
+
+    Dual-sink (ADR-0005): also annotates the current LangSmith run when enabled, so both sinks
+    carry the same data. The JSONL write is canonical; the LangSmith annotation is best-effort.
+    """
+    # Annotate LangSmith even if the JSONL sink is off — they are independently toggled. Guarded
+    # inside observability so it is a no-op when LangSmith is disabled.
+    observability.annotate_current_run(component, dict(fields))
     if not _enabled or _path is None:
         return
     row: dict[str, Any] = {

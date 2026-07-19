@@ -21,6 +21,7 @@ from typing import Any
 
 import anthropic
 
+from . import observability
 from .config import get_config
 
 logger = logging.getLogger(__name__)
@@ -65,7 +66,8 @@ _translate_client: Any = None
 def _client() -> Any:
     global _translate_client
     if _translate_client is None:
-        _translate_client = anthropic.Anthropic(api_key=get_config().anthropic_api_key)
+        client = anthropic.Anthropic(api_key=get_config().anthropic_api_key)
+        _translate_client = observability.wrap_if_enabled(client)
     return _translate_client
 
 
