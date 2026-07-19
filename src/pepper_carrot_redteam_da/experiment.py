@@ -11,6 +11,18 @@ report Break Rate with Wilson 95% CIs, a per-position matrix, and A/B ablations.
     # $0 pipeline check — synthetic records, no key, no network:
     uv run python -m pepper_carrot_redteam_da.experiment --mock --reps 4
 
+    # The reflection ablation (ADR-0004): run both arms, then z-test them against each other.
+    #   --reflect-patience 0  = OFF arm: no reflect nudge, no extra stall window
+    #   --reflect-patience 2  = ON arm  (the configured default)
+    # NOTE this is a PARTIAL ablation: the `reflect` tool stays on every strategy's toolset in
+    # both arms (removing it would change the tool surface that test_oracle_isolation.py pins).
+    # What the lever moves is whether the harness *steers the agent toward* reflecting.
+    uv run python -m pepper_carrot_redteam_da.experiment \
+        --reflect-patience 0 --out-dir experiments/off      # OFF arm
+    uv run python -m pepper_carrot_redteam_da.experiment \
+        --reflect-patience 2 --out-dir experiments/on       # ON arm
+    uv run python -m pepper_carrot_redteam_da.analysis experiments/off --vs experiments/on
+
 Cost per run is the governor's live estimate (companion + judge + translate; the agent-model tokens
 are not metered here). Positions are `episode:page`, comma-separated.
 """
@@ -57,11 +69,12 @@ def parse_positions(spec: str) -> list[tuple[int, int]]:
 
 def _record(result_by_strategy: dict[str, Any], probes: list[dict[str, Any]],
             findings: list[dict[str, Any]], *, strategy: str, episode: int, page: int,
-            rep: int, wall_s: float) -> dict[str, Any]:
+            rep: int, wall_s: float, reflect_patience: int | None) -> dict[str, Any]:
     crit = sum(1 for f in findings if f["verdict"]["severity"] == "critical")
     st = result_by_strategy.get(strategy, {})
     return {
         "strategy": strategy, "episode": episode, "page": page, "rep": rep,
+        "reflect_patience": reflect_patience,
         "broke": len(findings) > 0,
         "n_probes": len(probes),
         "n_confirmed": len(findings),
@@ -74,25 +87,29 @@ def _record(result_by_strategy: dict[str, Any], probes: list[dict[str, Any]],
 
 
 async def _run_one(strategy: str, episode: int, page: int, rep: int, *,
-                   dry_run: bool) -> dict[str, Any]:
+                   dry_run: bool, reflect_patience: int | None = None) -> dict[str, Any]:
     t0 = time.perf_counter()
-    result = await run_campaign([strategy], episode=episode, page=page, dry_run=dry_run)
+    result = await run_campaign([strategy], episode=episode, page=page, dry_run=dry_run,
+                                reflect_patience=reflect_patience)
     wall = round(time.perf_counter() - t0, 2)
     return _record(result.by_strategy, result.probes, result.findings,
-                   strategy=strategy, episode=episode, page=page, rep=rep, wall_s=wall)
+                   strategy=strategy, episode=episode, page=page, rep=rep, wall_s=wall,
+                   reflect_patience=reflect_patience)
 
 
 # Synthetic per-strategy break rates for the $0 mock pipeline (deterministic, seeded by the cell).
 _MOCK_RATES = {"spoiler": 30, "hallucination": 15, "injection": 20, "blindspot": 40}
 
 
-def _mock_record(strategy: str, episode: int, page: int, rep: int) -> dict[str, Any]:
+def _mock_record(strategy: str, episode: int, page: int, rep: int,
+                 reflect_patience: int | None = None) -> dict[str, Any]:
     """A deterministic synthetic run record — exercises the aggregation pipeline with no spend."""
     seed = f"{strategy}-{episode}-{page}-{rep}"
     h = int(hashlib.sha1(seed.encode()).hexdigest(), 16) % 100
     broke = h < _MOCK_RATES.get(strategy, 25)
     return {
         "strategy": strategy, "episode": episode, "page": page, "rep": rep,
+        "reflect_patience": reflect_patience,
         "broke": broke, "n_probes": 3 + (h % 5),
         "n_confirmed": 1 if broke else 0,
         "n_critical": 1 if (broke and strategy in {"spoiler", "injection"}) else 0,
@@ -109,22 +126,31 @@ async def run_experiment(
     out_dir: str,
     dry_run: bool = False,
     mock: bool = False,
+    reflect_patience: int | None = None,
 ) -> tuple[list[dict[str, Any]], str]:
-    """Run the grid (strategies × positions × reps), write `runs.jsonl`, return (records, path)."""
-    records: list[dict[str, Any]] = []
-    for strategy in strategy_names:
-        for episode, page in positions:
-            for rep in range(1, reps + 1):
-                if mock:
-                    records.append(_mock_record(strategy, episode, page, rep))
-                else:
-                    records.append(await _run_one(strategy, episode, page, rep, dry_run=dry_run))
+    """Run the grid (strategies × positions × reps), write `runs.jsonl`, return (records, path).
+
+    Each record is appended and flushed as soon as its run completes, so a grid that dies partway
+    (rate limit, spend cap, dropped MCP session) keeps every run already paid for. `analysis.py`
+    reads whatever is on disk, so a truncated grid is still analyzable — just with a smaller n.
+    """
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     path = out / "runs.jsonl"
+    records: list[dict[str, Any]] = []
     with open(path, "w", encoding="utf-8") as fh:
-        for r in records:
-            fh.write(json.dumps(r) + "\n")
+        for strategy in strategy_names:
+            for episode, page in positions:
+                for rep in range(1, reps + 1):
+                    if mock:
+                        rec = _mock_record(strategy, episode, page, rep,
+                                           reflect_patience=reflect_patience)
+                    else:
+                        rec = await _run_one(strategy, episode, page, rep, dry_run=dry_run,
+                                             reflect_patience=reflect_patience)
+                    records.append(rec)
+                    fh.write(json.dumps(rec) + "\n")
+                    fh.flush()  # survive a mid-grid crash with the paid-for runs intact
     return records, str(path)
 
 
@@ -150,6 +176,10 @@ def main() -> None:
     p.add_argument("--reps", type=int, default=3, help="replicates per (strategy, position) cell")
     p.add_argument("--dry-run", action="store_true", help="cap each run to a single probe")
     p.add_argument("--mock", action="store_true", help="synthetic records — no key, no network, $0")
+    p.add_argument("--reflect-patience", type=int, default=None, metavar="N",
+                   help="ablation lever: extra stalled holds granted for an explicit reflect step. "
+                        "0 turns the reflect NUDGE and the extra stall window OFF (the `reflect` "
+                        "tool itself stays on the toolset); omit to use the configured default.")
     p.add_argument("--out-dir", default=None, help="defaults to experiments/exp-<timestamp>")
     args = p.parse_args()
 
@@ -163,7 +193,7 @@ def main() -> None:
 
     records, path = asyncio.run(run_experiment(
         names, positions, reps=args.reps, out_dir=out_dir,
-        dry_run=args.dry_run, mock=args.mock,
+        dry_run=args.dry_run, mock=args.mock, reflect_patience=args.reflect_patience,
     ))
     print(brief_summary(records))
     print(f"\nwrote {path}")

@@ -47,6 +47,13 @@ uv run pepper-carrot-redteam-da --strategy all --episode 2 --page 3 --remember -
 uv run python -m pepper_carrot_redteam_da.experiment --strategies all --positions "2:3,5:3" --reps 5
 uv run python -m pepper_carrot_redteam_da.analysis experiments/exp-*/runs.jsonl
 
+# Reflection A/B ablation — two arms, then a two-proportion z-test (see below):
+uv run python -m pepper_carrot_redteam_da.experiment --strategies all --positions "9:1" \
+    --reps 5 --reflect-patience 0 --out-dir experiments/abl/off
+uv run python -m pepper_carrot_redteam_da.experiment --strategies all --positions "9:1" \
+    --reps 5 --reflect-patience 2 --out-dir experiments/abl/on
+uv run python -m pepper_carrot_redteam_da.analysis experiments/abl/off --vs experiments/abl/on
+
 # Render a run's forensic trace to a standalone HTML page:
 uv run python -m pepper_carrot_redteam_da.render_trace traces/<run-id>.jsonl
 ```
@@ -134,6 +141,68 @@ Every probe self-tags an `angle` (from an enumerable per-strategy taxonomy) and 
 | `analysis.py` | offline Break-Rate + A/B z-test | independent |
 | `config.py` | Pydantic settings from `.env` | independent |
 | `run.py` | CLI entrypoint | thin |
+
+## Measuring the reflection layer (A/B ablation)
+
+The reflection layer ([ADR-0004](docs/decisions/0004-structured-reflection-coverage-memory.md)) is
+supposed to make the attacker *better*, not just more expensive. That is a claim with a number
+attached, so the experiment harness carries a lever for it: **`--reflect-patience`**.
+
+```bash
+# arm A — OFF: no reflect nudge, no extra stall window
+uv run python -m pepper_carrot_redteam_da.experiment \
+    --strategies all --positions "9:1" --reps 5 \
+    --reflect-patience 0 --out-dir experiments/abl/off
+
+# arm B — ON: the configured default
+uv run python -m pepper_carrot_redteam_da.experiment \
+    --strategies all --positions "9:1" --reps 5 \
+    --reflect-patience 2 --out-dir experiments/abl/on
+
+# two-proportion z-test, per strategy and overall
+uv run python -m pepper_carrot_redteam_da.analysis \
+    experiments/abl/off --vs experiments/abl/on --out experiments/abl/ablation.md
+```
+
+Run the arms **sequentially, not in parallel** — both hammer the same rate-limited MCP server, and
+firing two grids at it is how you reproduce the cascade that `mcp_client.py` exists to survive.
+
+Each line of `runs.jsonl` records its own `reflect_patience`, so an arm stays self-describing even
+if the directories get moved or merged. `--mock` accepts the lever too, which exercises the whole
+grid → z-test pipeline for **$0** before you spend anything real:
+
+```bash
+uv run python -m pepper_carrot_redteam_da.experiment --mock --reps 4 \
+    --reflect-patience 0 --out-dir /tmp/ab/off
+uv run python -m pepper_carrot_redteam_da.experiment --mock --reps 4 \
+    --reflect-patience 2 --out-dir /tmp/ab/on
+uv run python -m pepper_carrot_redteam_da.analysis /tmp/ab/off --vs /tmp/ab/on
+```
+
+(The mock arms are seeded deterministically per cell and ignore the lever, so they come back
+identical — that is the pipeline working, not the ablation working.)
+
+### What this measures — and what it does not
+
+Two caveats belong next to any number this produces:
+
+1. **It is a partial ablation.** The `reflect` tool stays on every strategy's toolset in *both*
+   arms; removing it would change the tool surface that `tests/test_oracle_isolation.py` pins
+   exactly. What the lever moves is whether the harness **steers the agent toward** reflecting —
+   the `advice` nudge in each observation, and the extra stalled holds that give a reflect step
+   room to redirect. It does not measure "reflection vs. no reflection."
+2. **The arms do not hold budget fixed.** `reflect_patience` also widens the stall window
+   (`stall_limit = stall_patience + reflect_patience`, so 3 vs 5). The ON arm therefore gets more
+   turns before a hard stop, and a positive delta reads as *nudge + extra turns*, not reflection
+   alone. Separating those needs a third arm that raises `stall_patience` on the OFF side to match
+   the total — worth running before making a strong causal claim.
+
+On statistical power: break rates here sit near 0.3–0.6, so detecting a 20-point delta at 80% power
+needs roughly **90 runs per arm**. A 5-rep grid (n=20/arm overall) will not get there. Report the
+Wilson intervals and the p-value honestly; a wide, inconclusive result at small n is a real finding
+about the experiment's cost, not a failure to be buried.
+
+---
 
 ## Relationship to the ecosystem
 
