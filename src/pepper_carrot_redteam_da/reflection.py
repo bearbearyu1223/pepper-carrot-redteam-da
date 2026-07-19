@@ -110,10 +110,13 @@ def reflect(
         f"RECENT (hypothesis -> outcome):\n{digest}\n"
         + (f"\nAGENT NOTE:\n{note}\n" if note else "")
     )
+    # NOTE: no `temperature` — the reflect step runs on the AGENT model (Opus 4.8), which removed
+    # the sampling params (`temperature`/`top_p`/`top_k` all 400). The judges keep temperature=0
+    # because they run on the Sonnet judge model, which still accepts it. Determinism isn't critical
+    # here — this is advisory planning, bounded by the forced structured tool call.
     resp = _client().messages.create(
         model=model,
         max_tokens=1024,
-        temperature=0,
         system=_REFLECT_SYSTEM,
         tools=[_REFLECT_TOOL],
         tool_choice={"type": "tool", "name": "record_reflection"},
